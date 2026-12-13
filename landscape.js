@@ -1,0 +1,454 @@
+"use strict";
+
+// A tile spans 40 pixels in the painted landscape. The board is drawn separately.
+const Landscape = (() => {
+  const TILE = 40;
+  const seasons = [
+    {
+      ocean: ["#58c8ca", "#40aebb", "#72d1cb", "#b4eee0"],
+      land: ["#95c377", "#abd182", "#7eb273", "#67a16f"],
+      leaf: ["#336f61", "#468960", "#69ac63", "#a1ce6e"],
+      bloom: ["#986473", "#c77484", "#ef9ca5", "#ffd3b5"],
+      beach: ["#efcf8d", "#e2b97c"], wash: "#ffeab20c"
+    }, {
+      ocean: ["#5cc6b3", "#419fa6", "#7ed6c2", "#c2f1d1"],
+      land: ["#9bc460", "#b2d271", "#7caf58", "#579560"],
+      leaf: ["#2b6950", "#448952", "#69b558", "#aadb63"],
+      bloom: ["#347563", "#469d68", "#78c36c", "#c4df68"],
+      beach: ["#dbca88", "#c5ab74"], wash: "#c2f66709"
+    }, {
+      ocean: ["#f2ad84", "#9580a2", "#e4a88d", "#ffdb9b"],
+      land: ["#c69a5a", "#e1b268", "#ad8655", "#93744f"],
+      leaf: ["#895252", "#ac6843", "#df894d", "#efb861"],
+      bloom: ["#89505e", "#be5754", "#e76f4f", "#ffb36c"],
+      beach: ["#edd394", "#dbaf74"], wash: "#e86c4430"
+    }, {
+      ocean: ["#8bcbd8", "#6193b5", "#97d2df", "#ddf4ee"],
+      land: ["#d6eae9", "#edf5ef", "#bddbdf", "#93b7cc"],
+      leaf: ["#416979", "#638796", "#a9c7d1", "#f1f8f1"],
+      bloom: ["#526d88", "#7f9cad", "#b9d0df", "#f2f8ff"],
+      beach: ["#ddd8be", "#c9c4ad"], wash: "#a6ccee23"
+    }, {
+      ocean: ["#485b91", "#283f75", "#5268a0", "#8dc5ce"],
+      land: ["#56857c", "#6e9c82", "#43716b", "#425c65"],
+      leaf: ["#264c61", "#386872", "#50847f", "#65a78b"],
+      bloom: ["#55496e", "#71588a", "#a27ca5", "#cf9daf"],
+      beach: ["#b7a48f", "#a78774"], wash: "#14215d48"
+    }
+  ];
+  const roofColors = [
+    ["#854b42", "#b56048", "#dc7954", "#f9a96c"],
+    ["#375c69", "#457985", "#63a1a2", "#93c6b9"],
+    ["#9a653f", "#c0854d", "#e4aa5e", "#f2d183"],
+    ["#5d5268", "#786a83", "#95859a", "#b4a2a8"]
+  ];
+
+  function stream(seed) {
+    let state = seed >>> 0;
+    return limit => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return Math.floor(limit * state / 4294967296);
+    };
+  }
+
+  // Empty cells enclosed by streets are town blocks. Inlets stay open to the sea.
+  function geography(board) {
+    const {cols, rows} = board;
+    const cells = Array.from({length:rows}, () => Array(cols).fill("block"));
+    for (const tile of board.tiles) cells[tile.y][tile.x] = "street";
+    const sea = [];
+    function visit(x, y) {
+      if (cells[y]?.[x] !== "block") return;
+      cells[y][x] = "sea";
+      sea.push([x,y]);
+    }
+    for (let y = 0; y < rows; y++) {
+      visit(0,y);
+      visit(cols-1,y);
+    }
+    for (let x = 0; x < cols; x++) {
+      visit(x,0);
+      visit(x,rows-1);
+    }
+    for (const [x,y] of sea) {
+      visit(x-1,y);
+      visit(x+1,y);
+      visit(x,y-1);
+      visit(x,y+1);
+    }
+    const island = (x,y) => !!cells[y]?.[x] && cells[y][x] !== "sea";
+    return {cells,island};
+  }
+
+  function draw(ctx,width,height,board,layout) {
+    if (!(width > 0 && height > 0 && layout.step > 0)) return;
+    const surface = document.createElement("canvas");
+    const scale = layout.step / TILE;
+    surface.width = Math.ceil(width/scale);
+    surface.height = Math.ceil(height/scale);
+    const g = surface.getContext("2d");
+    const w = surface.width, h = surface.height;
+    const x0 = Math.round(layout.x/scale), y0 = Math.round(layout.y/scale);
+    const theme = board.id % seasons.length;
+    const {ocean, land, leaf, bloom, beach, wash} = seasons[theme];
+    const winter = theme === 3, night = theme === 4;
+    const {cells, island} = geography(board);
+    const seed = board.id * 7919 + 65437;
+    const waterRandom = stream(seed+9);
+    const objects = [], lights = [];
+    const outline = "#4b5459";
+    const pane = night ? "#ffcf69" : "#547d87";
+
+    function box(x,y,bw,bh,color) {
+      g.fillStyle = color;
+      g.fillRect(x,y,bw,bh);
+    }
+    function dot(x,y,color) {
+      box(x,y,1,1,color);
+    }
+    function oval(x,y,rx,ry,color) {
+      for (let i = -ry; i <= ry; i++) {
+        const dx = Math.round(rx*Math.sqrt(1-i*i/((ry+.25)*(ry+.25))));
+        box(x-dx,y+i,2*dx+1,1,color);
+      }
+    }
+    function glint(x,y,color) {
+      box(x-1,y,3,1,color);
+      box(x,y-2,1,5,color);
+    }
+    function sprite(y, paint) {
+      objects.push({y,paint});
+    }
+    function sailboat(x,y,flag) {
+      oval(x,y+1,13,2,"#235f7b60");
+      box(x-16,y-1,7,1,ocean[3]);
+      box(x-19,y+1,5,1,ocean[2]);
+      box(x-12,y+3,14,1,ocean[3]);
+      box(x-9,y-3,20,2,"#634445");
+      box(x-8,y-1,17,2,"#936045");
+      box(x-7,y+1,13,1,"#dc9661");
+      box(x-8,y-3,17,1,"#ffebbb");
+      box(x,y-23,1,21,outline);
+      box(x+1,y-23,6,2,flag);
+      box(x+1,y-21,3,1,flag);
+      for (let i = 0; i < 15; i++) {
+        const a = 1 + Math.floor(i*.51);
+        box(x-a-1,y-19+i,a,1,"#fff3ce");
+        box(x-2,y-19+i,1,1,"#edd7ab");
+        if (i>3) box(x+2,y-19+i,Math.floor((i-3)*.74),1,flag);
+      }
+      dot(x-5,y-1,"#ffd788");
+      dot(x-2,y-1,"#ffd788");
+    }
+    function water() {
+      const gradient = g.createLinearGradient(0,0,0,h);
+      gradient.addColorStop(0,ocean[0]);
+      gradient.addColorStop(1,ocean[1]);
+      box(0,0,w,h,gradient);
+      for (let i=0; i<w*h/102; i++) {
+        const x=waterRandom(w), y=waterRandom(h);
+        box(x,y,3+waterRandom(12),1,waterRandom(2)?"#f1ffdf24":"#185e861a");
+        if (i%4===0) {
+          box(x+1,y-1,3,1,ocean[2]);
+          box(x+7,y+1,4,1,ocean[2]);
+          box(x+4,y,3,1,ocean[3]);
+        }
+        if (i%27===0) glint(x,y,ocean[3]);
+      }
+      for (let i=0; i<7; i++) {
+        const x=waterRandom(w), y=waterRandom(h);
+        for (let j=0; j<3; j++) {
+          const bx=x+j*11, by=y+(j%2)*5;
+          box(bx,by,2,1,"#fcfae7");
+          box(bx+2,by+1,2,1,"#fcfae7");
+          box(bx+4,by,2,1,"#fcfae7");
+        }
+      }
+    }
+    function shoreDistance(x,y) {
+      const col=Math.round(x/TILE), row=Math.round(y/TILE);
+      if (island(col,row)) return 0;
+      let squared=Infinity;
+      for (let j=row-1; j<=row+1; j++) {
+        for (let i=col-1; i<=col+1; i++) {
+          if (!island(i,j)) continue;
+          const dx=Math.max(0,Math.abs(x-i*TILE)-20);
+          const dy=Math.max(0,Math.abs(y-j*TILE)-20);
+          squared=Math.min(squared,dx*dx+dy*dy);
+        }
+      }
+      return Math.sqrt(squared);
+    }
+    function coastline() {
+      const rng=stream(seed+23);
+      const right=(board.cols-1)*TILE+48, bottom=(board.rows-1)*TILE+48;
+      for (let y=-48; y<bottom; y+=2) {
+        for (let x=-48; x<right; x+=2) {
+          const base=shoreDistance(x,y);
+          if (base>27) continue;
+          const d=base+Math.sin((x+y)/6)*1.6+Math.cos((x-y)/9)*1.8+rng(3)*.45;
+          let color;
+          if (d<7) color=rng(9)===0?land[1]:land[0];
+          else if (d<9) color=land[2];
+          else if (d<11) color=land[3];
+          else if (d<13) color=beach[1];
+          else if (d<17) color=beach[0];
+          else if (d<19) color=ocean[3];
+          else if (d<23) color=ocean[2];
+          else continue;
+          box(x,y,2,2,color);
+          if (d<7 && rng(12)===0) {
+            box(x,y+1,3,1,land[2]);
+            dot(x+1,y,land[1]);
+          }
+          if (d>=16 && d<23 && rng(5)===0) box(x,y,3+rng(4),1,"#fff9e9ad");
+        }
+      }
+    }
+
+    function flowers(x,y,rng) {
+      const colors=["#ffcf65","#ffe7aa","#fff6de","#ef9274"];
+      for (let i=0;i<8;i++) {
+        const tx=x+rng(9)-4, ty=y+rng(6)-3;
+        box(tx,ty,1,2,land[3]);
+        box(tx,ty-1,2,1,colors[rng(colors.length)]);
+      }
+    }
+    function tree(x,y,size,colors) {
+      oval(x+2,y,size+1,Math.ceil(size*.41),"#24483c48");
+      box(x-1,y-size,3,size+1,"#78573d");
+      box(x-1,y-size,1,size,"#b48654");
+      const top=y-size-2;
+      if (winter || theme===1 && size>6) {
+        for (let k=0;k<3;k++) {
+          const radius=size-2*k;
+          const bottom=top+4-5*k;
+          for (let i=0;i<=radius+2;i++) {
+            const dx=Math.floor(radius*(1-i/(radius+2)));
+            box(x-dx,bottom-i,2*dx+1,1,i<2?colors[0]:colors[1]);
+            if (i>1) box(x-dx,bottom-i,dx+1,1,i>4?colors[3]:colors[2]);
+          }
+        }
+      } else {
+        oval(x,top,size,size-1,colors[0]);
+        oval(x-1,top-2,size-1,size-1,colors[1]);
+        const r=Math.max(2,Math.round(size*.55));
+        for (const [a,b] of [[-r,0],[r,-1],[0,-r]]) {
+          oval(x+a,top+b-1,r,r,colors[2]);
+          oval(x+a-1,top+b-2,Math.max(1,r-2),Math.max(1,r-2),colors[3]);
+        }
+        box(x+1,top+2,3,1,colors[2]);
+        dot(x-3,top+3,colors[2]);
+      }
+    }
+    function lamp(x,y) {
+      box(x-1,y-1,3,2,outline);
+      box(x,y-9,1,9,outline);
+      box(x-2,y-11,5,5,outline);
+      box(x-1,y-10,3,3,"#ffdf8f");
+      box(x-3,y-11,7,1,outline);
+      box(x-1,y-12,3,1,outline);
+      lights.push([x,y-9]);
+    }
+    function windowPane(x,y) {
+      box(x-1,y-1,6,7,"#947453");
+      box(x,y,4,5,pane);
+      box(x,y,1,3,"#fff3c9");
+      box(x,y+2,4,1,"#c8c1a1");
+      box(x-1,y+5,6,1,"#e9b37c");
+      if (night) lights.push([x+1,y+2]);
+    }
+    function house(x,y,k,wide) {
+      const p=roofColors[k], a=wide?14:11;
+      oval(x+2,y,a+2,3,"#28534340");
+      box(x-a,y-16,2*a+1,17,"#775645");
+      box(x-a+1,y-16,2*a-1,16,"#ffe1af");
+      box(x+a-3,y-16,3,16,"#c9986f");
+      box(x-a+2,y-1,2*a-3,1,"#cc9160");
+      box(x-3,y-9,7,10,"#845636");
+      box(x-2,y-8,5,8,"#ab734a");
+      dot(x+1,y-4,"#ffdf89");
+      windowPane(x-a+2,y-8);
+      windowPane(x+a-7,y-8);
+      box(x-a-1,y-15,2*a+3,4,"#a56d50");
+      for (let i=0;i<9;i++) {
+        const extend=a+2-Math.floor(i/2);
+        box(x-extend,y-14-i,2*extend+1,1,p[i%3===0?1:2]);
+        dot(x+extend,y-14-i,p[0]);
+        dot(x-extend,y-14-i,p[3]);
+        if (i%3===2) {
+          for (let j=2;j<2*extend;j+=4) dot(x-extend+j,y-14-i,p[3]);
+        }
+      }
+      box(x-a+2,y-23,2*a-3,2,winter?"#fffcf0":p[3]);
+      box(x+a-6,y-26,3,7,"#995e48");
+      box(x+a-7,y-26,5,2,"#f6cea0");
+      if (wide) {
+        for(let i=0;i<7;i++) {
+          box(x-10+i*3,y-12,3,3,i%2?"#f9e4bb":p[2]);
+          box(x-10+i*3,y-9,3,1,i%2?"#d4ac77":p[1]);
+        }
+      } else {
+        box(x-3,y-18,7,4,"#ffe3b1");
+        box(x-1,y-18,3,3,pane);
+        box(x-4,y-19,9,1,p[0]);
+      }
+    }
+    function clockTower(x,y) {
+      oval(x+2,y,15,5,"#22463b50");
+      box(x-9,y-29,19,30,"#865f4d");
+      box(x-7,y-27,14,27,"#f8da9a");
+      box(x+5,y-25,3,24,"#ce9868");
+      box(x-3,y-8,7,9,"#664e45");
+      box(x-11,y-11,23,2,"#bb744c");
+      box(x-11,y-29,23,3,"#674644");
+      for (let i=0;i<12;i++) {
+        box(x-11+i,y-30-i,23-2*i,1,"#3f6f75");
+        box(x-11+i,y-30-i,11-i,1,"#6faaa1");
+      }
+      box(x,y-47,1,7,outline);
+      box(x+1,y-47,6,3,"#e66b4a");
+      box(x+1,y-44,3,1,"#ffd369");
+      oval(x,y-19,7,7,"#a26c40");
+      oval(x,y-19,6,6,"#fff2bf");
+      box(x,y-23,1,5,outline);
+      box(x,y-19,4,1,outline);
+      dot(x,y-19,"#da5735");
+      lights.push([x,y-19]);
+    }
+    function fountain(x,y) {
+      oval(x,y+2,13,7,"#7c9579");
+      oval(x,y,13,7,"#ede1b8");
+      oval(x,y,11,5,ocean[1]);
+      oval(x,y-1,10,4,ocean[2]);
+      box(x-2,y-9,5,10,"#f5dfb0");
+      box(x-5,y-9,11,3,"#c79765");
+      box(x-6,y-10,13,2,"#ffefc5");
+      box(x,y-15,1,5,ocean[3]);
+      for (const side of [-1,1]) {
+        box(x+side*4,y-9,1,8,"#effff7");
+        box(x+side*2,y-13,1,3,"#effff7");
+        box(x+side*6-1,y-1,3,1,"#e7faf4");
+      }
+    }
+    function boardwalk(x,y,dir) {
+      for (let i=0; i<8; i++) {
+        const left=x+i*dir*3;
+        box(left,y-5,3,11,"#92603e");
+        box(left,y-5,2,10,i%2?"#d99c61":"#e2ae73");
+        if (i%3===0) {
+          for(const dy of [-6,4]) {
+            box(left,y+dy,2,3,"#694d3c");
+            box(left,y+dy,2,1,"#f0cc8f");
+          }
+        }
+      }
+    }
+    function islet(x,y,variant) {
+      oval(x,y+1,22,11,ocean[2]);
+      oval(x,y,19,10,ocean[3]);
+      oval(x,y,18,9,beach[0]);
+      oval(x,y-1,15,7,land[3]);
+      oval(x,y-2,15,6,land[0]);
+      oval(x+17,y+7,3,1,"#557f81");
+      oval(x+17,y+6,2,1,"#8d9b8a");
+      tree(x-5,y-4,7,leaf);
+      tree(x+4,y,8,variant ? bloom : leaf);
+      tree(x-10,y+2,4,leaf);
+      flowers(x+1,y+4,stream(seed+variant));
+    }
+    function harbor() {
+      if (x0>112) islet(-x0+43,Math.round(h*.47)-y0,1);
+      if (w-x0-(board.cols-1)*TILE>112) islet(w-x0-47,Math.round(h*.51)-y0,0);
+      for (const dir of [-1,1]) {
+        const row=Math.floor((board.rows-1)*(dir<0?.34:.7));
+        const edge=dir<0?cells[row].findIndex(t=>t==="street"):cells[row].lastIndexOf("street");
+        if (edge<0) continue;
+        const x=edge*TILE+dir*21, y=row*TILE;
+        boardwalk(x,y,dir);
+        if (dir<0?x0+x>52:w-x0-x>52) sailboat(x+dir*38,y+9,dir<0?"#e87054":"#f6ad56");
+      }
+      if (x0>103) {
+        sailboat(-x0+35,Math.floor(h*.66)-y0,"#f5cc74");
+        sailboat(w-x0-30,Math.floor(h*.27)-y0,"#e17257");
+      }
+    }
+    function town() {
+      const lots=[];
+      for (let y=0;y<board.rows;y++) {
+        for (let x=0;x<board.cols;x++) {
+          if (cells[y][x]!=="block") continue;
+          const tx=x*TILE, ty=y*TILE;
+          lots.push({tx,ty,x,y});
+          box(tx-16,ty-16,32,32,land[1]);
+          box(tx-18,ty+10,36,5,"#e7c58d");
+          box(tx+10,ty-18,5,36,"#e7c58d");
+          if (cells[y][x+1]==="block") box(tx+17,ty+10,8,5,"#e7c58d");
+          if (cells[y+1]?.[x]==="block") box(tx+10,ty+17,5,8,"#e7c58d");
+        }
+      }
+      const cx=(board.cols-1)/2, cy=(board.rows-1)/2;
+      const centerDistance=p=>Math.hypot(p.x-cx,p.y-cy)+(cells[p.y-1]?.[p.x]==="block"?0:3);
+      lots.sort((a,b)=>centerDistance(a)-centerDistance(b));
+      lots.forEach(({tx,ty,x,y},i)=>{
+        const rng=stream(seed+97*x+1183*y);
+        const roof=(x+2*y+board.id)%roofColors.length;
+        const pick=(x*3+y*5+board.id)%7;
+        const tall=cells[y-1]?.[x]==="block";
+        if (i===0 && tall) {
+          sprite(ty+9,()=>clockTower(tx-2,ty+9));
+        } else if (i===1||pick===0) {
+          sprite(ty+7,()=>fountain(tx-2,ty+5));
+        } else if (pick<=4) {
+          sprite(ty+8,()=>house(tx-2,ty+8,roof,pick%2===0));
+        } else {
+          sprite(ty,()=>tree(tx-8,ty,6,leaf));
+          sprite(ty+4,()=>tree(tx+3,ty+4,8,bloom));
+          sprite(ty+12,()=>tree(tx-5,ty+12,5,leaf));
+        }
+        if (rng(2)) sprite(ty+15,()=>lamp(tx+15,ty+15));
+        if (rng(2)) sprite(ty+14,()=>flowers(tx-11,ty+14,rng));
+        else sprite(ty+15,()=>tree(tx-13,ty+15,4,leaf));
+        sprite(ty-4,()=>tree(tx+14,ty-4,5,(i%3===0)?bloom:leaf));
+      });
+      // Small trees on the bank break up long stretches of quayside.
+      for (const {x,y} of board.tiles) {
+        for (const dir of [-1,1]) {
+          const rng=stream(seed+x*839+y*5137+dir*15);
+          if (!island(x+dir,y)&&rng(4)!==0) {
+            const tx=x*TILE+dir*23, ty=y*TILE+12;
+            sprite(ty,()=>tree(tx,ty,5,rng(3)?leaf:bloom));
+          }
+          if (!island(x,y+dir)&&rng(4)!==0) {
+            const tx=x*TILE+11, ty=y*TILE+(dir<0?-19:27);
+            sprite(ty,()=>tree(tx,ty,5,rng(3)?leaf:bloom));
+          }
+        }
+      }
+      objects.sort((a,b)=>a.y-b.y);
+      for (const object of objects) object.paint();
+    }
+
+    water();
+    g.save();
+    g.translate(x0,y0);
+    coastline();
+    harbor();
+    town();
+    g.restore();
+    box(0,0,w,h,wash);
+    if (night) {
+      for (const [x,y] of lights) {
+        oval(x+x0,y+y0,5,5,"#ffb35a27");
+        glint(x+x0,y+y0,"#ffdb79");
+        dot(x+x0,y+y0,"#fffde0");
+      }
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(surface,0,0,w*scale,h*scale);
+    ctx.restore();
+  }
+
+  return {draw};
+})();
