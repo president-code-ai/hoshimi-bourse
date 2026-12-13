@@ -36,7 +36,7 @@ const Hoshimi = (() => {
       board, players, lots, districts, turn: 0, round: 1, phase: "ready", face: 0,
       options: [], path: [], sold: false, opening: true, winner: null, card: null,
       payment: null, tray: cardTray(random), random, priceHistory: [],
-      message: "現金 " + money(players[0].cash),
+      message: "出発前に株を買えます",
       history: [board.name + "で開幕。目標は " + money(board.target) + "。"]
     };
   }
@@ -522,7 +522,7 @@ const Hoshimi = (() => {
     if (checkGoal(g)) return true;
     if (total(g, p) >= g.board.target) g.message = "目標達成！ 銀行に戻れば優勝です。";
     else if (p.seals === 15) g.message = "紋章がそろいました。銀行に戻って給料を受け取ろう。";
-    else g.message = "現金 " + money(p.cash);
+    else g.message = g.opening ? "出発前に株を買えます" : "";
     return true;
   }
 

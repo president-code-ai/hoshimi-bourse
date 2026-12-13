@@ -18,7 +18,9 @@ const CityView = (() => {
     priceMoves.clear();
     for (const change of changes) priceMoves.set(change.district, change.after > change.before);
   }
-  let animation = 0, moving = null;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let animation = 0, moving = null, glide = null, drag = null;
+  let hideHover = () => {};
 
   function orient(b, width, height) {
     const normal = Math.min(width / b.cols, height / b.rows);
@@ -42,8 +44,10 @@ const CityView = (() => {
 
   function layout(g, reset = false) {
     stopMotion();
+    drag = null;
+    boardCanvas.classList.toggle("dragging",false);
+    clearHover();
     if (board?.id !== g.board.id || reset) {
-      pointing = -1;
       zoomed = false;
     }
     const rect = area.getBoundingClientRect(), canvasRect = boardCanvas.getBoundingClientRect();
@@ -74,22 +78,47 @@ const CityView = (() => {
     backdrop.height = Math.ceil(h + 2 * padY);
     Landscape.draw(cache, backdrop.width, backdrop.height, board, {x:x + padX, y:y + padY, step});
     panX = panY = 0;
-    center(g.lots[Hoshimi.active(g).pos]);
+    center(g,0);
     paint(g);
     return zoomed;
   }
 
-  function moveCamera(x, y) {
-    panX = Math.max(-view.padX, Math.min(view.padX, x));
-    panY = Math.max(-view.padY, Math.min(view.padY, y));
+  function clearHover() {
+    pointing = -1;
+    hideHover();
   }
-  function center(tile) {
-    const point = board.tiles[tile.id];
-    if (zoomed) moveCamera(view.cx - view.x - point.x * view.step, view.cy - view.y - point.y * view.step);
+  const clampPan = (value, limit) => Math.max(-limit, Math.min(limit, value));
+  const ease = f => f*f*(3-2*f);
+  function panTo(g, x, y, ms) {
+    if (!zoomed || drag) return;
+    const endX = clampPan(x,view.padX), endY = clampPan(y,view.padY);
+    glide = null;
+    if (endX === panX && endY === panY) return;
+    clearHover();
+    if (reduced || !ms) {
+      panX = endX;
+      panY = endY;
+    } else {
+      glide = {x:panX, y:panY, endX, endY, start:performance.now(), ms};
+      requestPaint(g);
+    }
+  }
+  function center(g, ms = 300) {
+    const point = board.tiles[Hoshimi.active(g).pos];
+    panTo(g,view.cx - view.x - point.x * view.step,view.cy - view.y - point.y * view.step,ms);
   }
   function zoom(g) {
     zoomed = !zoomed;
     return layout(g);
+  }
+  function pathDirections(g, path) {
+    let from = board.tiles[Hoshimi.active(g).pos];
+    return path.map(id => {
+      const to = board.tiles[id];
+      const arrow = to.x > from.x ? "→" : to.x < from.x ? "←" : to.y > from.y ? "↓" : "↑";
+      from = to;
+      return arrow;
+    }).join("");
   }
   function location(t) {
     const point = board.tiles[t.id] ?? t;
@@ -127,6 +156,7 @@ const CityView = (() => {
   function street(g, t, selected, focus) {
     const [x,y] = location(t);
     const size = view.step * .86, half = size / 2;
+    if (x < -size || y < -size || x > view.w+size || y > view.h+size) return;
     const left = x - half, top = y - half;
     const store = t.kind === "shop", occupied = t.owner >= 0;
     const rim = store ? colors[t.district] : t.kind === "bank" ? "#e4ac3f" : "#f3ce87";
@@ -359,7 +389,7 @@ const CityView = (() => {
       const [x,y] = location(moving.from), [u,v] = location(moving.to);
       const f = moving.progress;
       const lift = Math.sin(Math.PI*f) * step * .23;
-      Sprites.actor(ctx,moving.id,x+(u-x)*f,y+(v-y)*f-lift-step*.1,step*.66,1);
+      Sprites.actor(ctx,moving.id,x+(u-x)*ease(f),y+(v-y)*ease(f)-lift-step*.1,step*.66,1);
     }
     for (const [id,rising] of priceMoves) {
       const color = rising ? "#087947" : "#b52748";
@@ -382,18 +412,35 @@ const CityView = (() => {
     if (animation) cancelAnimationFrame(animation);
     animation = 0;
     moving = null;
+    glide = null;
+  }
+  // One frame for the pawn, the scrolling board and any accumulated pointer moves.
+  function requestPaint(g) {
+    if (animation) return;
+    animation = requestAnimationFrame(time => {
+      animation = 0;
+      if (glide) {
+        const f = Math.max(0,Math.min(1,(time-glide.start)/glide.ms));
+        const eased = ease(f);
+        panX = glide.x + (glide.endX-glide.x)*eased;
+        panY = glide.y + (glide.endY-glide.y)*eased;
+        if (f === 1) glide = null;
+      }
+      if (moving) {
+        moving.progress = Math.max(0,(time-moving.start)/moving.ms);
+        if (moving.progress >= 1) moving = null;
+      }
+      paint(g);
+      if (moving || glide) requestPaint(g);
+    });
   }
   function hop(g, ms) {
     const p = Hoshimi.active(g);
-    const start = performance.now();
-    moving = {id:p.id, from:g.lots[p.prev], to:g.lots[p.pos], progress:0};
-    function frame(time) {
-      moving.progress = Math.max(0, (time - start) / ms);
-      if (moving.progress >= 1) stopMotion();
-      else animation = requestAnimationFrame(frame);
-      paint(g);
-    }
-    frame(start);
+    center(g,ms);
+    moving = null;
+    if (reduced || !ms) return;
+    moving = {id:p.id, from:g.lots[p.prev], to:g.lots[p.pos], progress:0, start:performance.now(), ms};
+    requestPaint(g);
   }
 
   function thumbnail(b) {
@@ -421,61 +468,79 @@ const CityView = (() => {
     paint(g);
   }
   function attach(getGame, select, hover) {
-    let drag = null;
+    hideHover = () => hover(-1);
     overview.addEventListener("click", e => {
       if (!zoomed) return;
       const rect = overview.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       const x = (e.clientX - rect.left) / rect.width * (board.cols + 1) - 1;
       const y = (e.clientY - rect.top) / rect.height * (board.rows + 1) - 1;
-      moveCamera(view.cx - view.x - x * view.step, view.cy - view.y - y * view.step);
-      paint(getGame());
+      const g = getGame();
+      panTo(g,view.cx - view.x - x * view.step,view.cy - view.y - y * view.step,270);
+      if (reduced) paint(g);
     });
     overview.addEventListener("keydown", e => {
       if (!zoomed || e.altKey || e.ctrlKey || e.metaKey) return;
       const g = getGame(), step = view.step;
+      const x = glide?.endX ?? panX, y = glide?.endY ?? panY;
       switch (e.key) {
-        case "Home": center(g.lots[Hoshimi.active(g).pos]); break;
-        case "ArrowLeft": moveCamera(panX + step, panY); break;
-        case "ArrowRight": moveCamera(panX - step, panY); break;
-        case "ArrowUp": moveCamera(panX, panY + step); break;
-        case "ArrowDown": moveCamera(panX, panY - step); break;
+        case "Home": center(g); break;
+        case "ArrowLeft": panTo(g,x+step,y,140); break;
+        case "ArrowRight": panTo(g,x-step,y,140); break;
+        case "ArrowUp": panTo(g,x,y+step,140); break;
+        case "ArrowDown": panTo(g,x,y-step,140); break;
         default: return;
       }
       e.preventDefault();
-      paint(g);
+      if (reduced) paint(g);
     });
     boardCanvas.addEventListener("pointerdown", e => {
-      if (!e.isPrimary || e.button !== 0) return;
-      drag = { x:e.clientX, y:e.clientY, panX, panY, moved:false };
+      if (!e.isPrimary || e.button !== 0 || drag) return;
+      glide = null;
+      drag = {id:e.pointerId, tile:hit(e), x:e.clientX, y:e.clientY, panX, panY, moved:false};
       boardCanvas.setPointerCapture(e.pointerId);
     });
+    function dragTo(e) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx,dy) > 6) {
+        drag.moved = true;
+        clearHover();
+        boardCanvas.classList.toggle("dragging",zoomed);
+      }
+      if (!drag.moved || !zoomed) return;
+      panX = clampPan(drag.panX+dx,view.padX);
+      panY = clampPan(drag.panY+dy,view.padY);
+      requestPaint(getGame());
+    }
+    function release(e) {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
+      boardCanvas.classList.toggle("dragging",false);
+    }
     boardCanvas.addEventListener("pointermove", e => {
       if (!e.isPrimary) return;
-      const g = getGame();
       if (drag) {
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (Math.hypot(dx,dy) > 6) drag.moved = true;
-        if (drag.moved && zoomed) {
-          moveCamera(drag.panX+dx, drag.panY+dy);
-          paint(g);
-        }
-      } else if (e.pointerType === "mouse") {
+        if (drag.id === e.pointerId) dragTo(e);
+      } else if (!glide && e.pointerType === "mouse") {
         const tile = hit(e);
-        spotlight(g, tile);
+        spotlight(getGame(),tile);
         hover(tile);
       }
     });
     boardCanvas.addEventListener("pointerup", e => {
-      if (!drag || !e.isPrimary) return;
-      const tile = hit(e);
-      if (!drag.moved && tile >= 0) select(tile);
-      drag = null;
+      if (!drag || drag.id !== e.pointerId) return;
+      dragTo(e);
+      const tile = drag.moved ? -1 : hit(e);
+      const tapped = tile >= 0 && tile === drag.tile;
+      release(e);
+      if (tapped) select(tile);
     });
-    boardCanvas.addEventListener("pointercancel", () => {drag = null;});
+    boardCanvas.addEventListener("pointercancel",release);
+    boardCanvas.addEventListener("lostpointercapture",release);
     boardCanvas.addEventListener("pointerleave", () => {
-      spotlight(getGame(), -1);
+      spotlight(getGame(),-1);
       hover(-1);
     });
   }
-  return { colors, sprite, thumbnail, investmentMap, investmentHit, markPrices, layout, zoom, center, paint, attach, hop, stopMotion };
+  return { colors, sprite, thumbnail, investmentMap, investmentHit, markPrices, layout, zoom, center, paint, attach, hop, stopMotion, pathDirections };
 })();

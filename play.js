@@ -202,15 +202,14 @@
       showNews(game.priceHistory.slice(0,end < 0 ? undefined : end));
     }
     refreshMap = null;
-    V.stopMotion();
     if (modal.open) modal.close();
-    if (before === "done" || before === "walking") V.center(here());
+    const stepTime = game.turn ? 165 / speed : 165;
+    if (before === "walking") V.hop(game,game.phase === "finished" ? 0 : stepTime);
+    else if (before === "done") V.center(game,320);
+    else if (game.phase === "walking") V.center(game,stepTime);
     actionSound(before,cash,sealsBefore,level);
     render();
     if (before === "done" && game.phase === "ready") handoff();
-    if (before === "walking" && !reduced && game.phase !== "finished") {
-      V.hop(game, game.turn ? 165 / speed : 165);
-    }
     if (game.phase === "draw" && game.turn === 0) {
       pickCard();
     } else if (game.phase === "receipt") {
@@ -285,10 +284,25 @@
   function playerWindow(p, rank) {
     const active = current()===p && game.phase!=="finished";
     const b = button("",()=>assets(p.id),"window player team"+p.id+(active?" current":""));
-    const total = M.money(M.total(game,p));
-    b.setAttribute("aria-label",(active ? "手番中　" : "")+p.name+"　"+rank+"位　総資産"+total+"　現金"+M.money(p.cash));
-    b.title = p.name+"の資産内訳";
-    b.append(V.sprite("actor",p.id,64,game.winner===p.id ? 2 : 0),node("b","name",p.id ? p.name : "あなた"),node("div","net",total));
+    const total = M.total(game,p);
+    const marks = node("span","marks");
+    const collected = [];
+    M.seals.forEach((name,i)=>{
+      const icon = V.sprite("seal",i,40);
+      if (p.seals & (1<<i)) collected.push(name);
+      else icon.className = "missing";
+      marks.append(icon);
+    });
+    function balance(css, label, value) {
+      const line = node("span",css);
+      line.append(node("span","balance-label",label),node("b","",M.fmt(value)),node("span","currency"," G"));
+      return line;
+    }
+    const status = "紋章 " + (collected.join("・") || "なし");
+    b.setAttribute("aria-label",(active ? "手番中　" : "")+p.name+"　"+rank+"位　総資産"+M.money(total)+"　現金"+M.money(p.cash)+"　"+status);
+    b.title = p.name+"の資産内訳　"+status;
+    b.append(V.sprite("actor",p.id,64,game.winner===p.id ? 2 : 0),node("b","name",p.id ? p.name : "あなた"),marks,
+      balance("net","資産",total),balance("cash","現金",p.cash));
     return b;
   }
 
@@ -322,27 +336,16 @@
     el("payment").hidden = !game.payment || done;
     el("handoff").hidden = true;
 
-    const marks = el("ticket");
-    marks.replaceChildren();
     let info = "", notice = game.message;
-    if (phase==="ready" || phase==="choose") {
-      for (let i=0;i<4;i++) {
-        const icon = V.sprite("seal",i,40);
-        if (!(p.seals & (1<<i))) icon.className = "missing";
-        marks.append(icon);
-      }
-      marks.title = "紋章 "+M.countMarks(p)+" / 4";
-      if (phase==="choose") {
-        info = p.tickets ? "切符 "+p.tickets+"枚" : "";
-        notice = p.id ? "行き先を選択中" : game.steps===game.face ? "光るマスを選択" : "切符を1枚使用";
-      }
+    if (phase==="choose") {
+      info = p.tickets ? "切符 "+p.tickets+"枚" : "";
+      notice = p.id ? "行き先を選択中" : game.steps===game.face ? "光るマスを選択" : "切符を1枚使用";
     } else if (phase==="rolling") {
       notice = "";
     } else if (phase==="walking" && game.path.length) {
       info = "あと "+game.path.length+" マス";
       if (!travelReport) notice = game.lots[game.path.at(-1)].name+"へ";
     } else if (phase==="vacant" || phase==="take" || phase==="expand") {
-      if (!p.id) info = "現金 "+M.money(p.cash);
       if (phase==="vacant") notice = here().name+"　"+(p.id ? M.money(here().base) : "買い物料 "+M.money(M.fee(game,here(),0,p.id)));
       if (phase==="expand") notice = "増資先を選択中";
     }
@@ -351,11 +354,18 @@
     el("notice").textContent = notice;
   }
 
+  let walletKey = "";
   function render() {
-    const b = game.board, ranks = M.ranking(game);
+    const b = game.board;
     el("city").textContent = b.name;
     el("goal").textContent = M.money(goals[b.id]);
-    el("players").replaceChildren(...game.players.map(p=>playerWindow(p,ranks.indexOf(p)+1)));
+    // Reuse the portraits and seals between steps until a visible value changes.
+    const key = [game.turn,game.winner,...game.players.map(p=>[p.cash,p.seals,M.total(game,p)].join("/"))].join("|");
+    if (walletKey !== key) {
+      const ranks = M.ranking(game);
+      el("players").replaceChildren(...game.players.map(p=>playerWindow(p,ranks.indexOf(p)+1)));
+      walletKey = key;
+    }
     turnDisplay();
     el("hover").hidden = true;
     field.replaceChildren();
@@ -423,46 +433,92 @@
     return d.name+"・"+t.name+"　"+text;
   }
 
-  function destinationInfo(t) {
-    const pane = node("div","destination");
-    if (t.kind === "shop") {
-      const d = game.districts[t.district];
-      const title = node("h3","",d.name+"・"+t.name);
-      title.prepend(swatch(d));
-      pane.append(title);
-      if (t.owner < 0) {
-        pane.append(row("空き店の価格",M.money(t.base)),
-          row("購入後の買い物料",M.money(M.fee(game,t,0,0))));
-      } else if (t.owner === 0) {
-        pane.append(paragraph("自分の店です。好きな持ち店に増資できます。"),
-          row("この店の増資枠",M.money(M.expansionLimit(game,t))));
-      } else {
-        pane.append(row(M.names[t.owner]+"への支払い",M.money(M.fee(game,t))),
-          row("5倍買いする場合",M.money(5*M.property(t))));
-      }
-      pane.append(row("現金",M.money(human().cash)));
-    } else {
-      pane.append(node("h3","",t.name),paragraph(description(t)));
+  function destinationLabel(t) {
+    if (t.kind==="shop") {
+      if (t.owner<0) return "価格 "+M.money(t.base);
+      if (t.owner===0) return "自分の店";
+      return M.names[t.owner]+"へ "+M.money(M.fee(game,t));
     }
-    content.append(pane);
+    if (t.kind==="festival") return "切符か賞金";
+    if (t.kind==="seal") return "カード";
+    if (t.kind==="bank" || t.kind==="exchange") return "株取引";
+    return "";
+  }
+
+  function destinationRow(entry, t) {
+    const icon = V.sprite(t.kind,t.kind==="seal" ? t.seal : 0,48);
+    const name = node("b","route-name",t.name);
+    if (t.kind==="shop") name.prepend(swatch(game.districts[t.district]));
+    const cost = node("span",t.owner>0 ? "route-cost pay" : "route-cost",destinationLabel(t));
+    entry.append(icon,name,cost);
+  }
+
+  function routeVia(entry, path) {
+    const via = path.slice(0,-1).map(id=>game.lots[id]).filter(t=>t.kind==="bank" || t.kind==="seal");
+    if (!via.length) return;
+    const marks = node("span","route-via","経由");
+    marks.setAttribute("role","img");
+    marks.setAttribute("aria-label",via.map(t=>t.name).join("、")+"を経由");
+    for (const t of via) marks.append(V.sprite(t.kind,t.seal,36));
+    entry.append(marks);
   }
 
   function routes(destination) {
     if (game.phase !== "choose" || game.turn !== 0) return;
-    const target = game.lots[destination];
-    open((target ? "ここに止まりますか？　" : "行き先を選ぶ　")+game.steps+"歩");
-    if (target) destinationInfo(target);
-    if (game.steps !== game.face) content.append(paragraph("この道を選ぶと星の切符を1枚使います。"));
-    const list = node("div","options");
-    game.options.forEach((path,index) => {
+    const paths = game.options;
+    const stops = new Map();
+    paths.forEach((path,index)=>{
       const end = path.at(-1);
-      if (destination !== undefined && destination !== end) return;
-      const road = path.map(id=>game.lots[id].name).join(" → ");
-      const text = target ? "この道で進む" : tileSummary(game.lots[end]);
-      list.append(option(text,road,()=>update(()=>M.depart(game,index))));
+      if (!stops.has(end)) stops.set(end,[]);
+      stops.get(end).push(index);
     });
+    const choices = stops.get(destination);
+    const multiple = choices?.length>1;
+    const ticket = game.steps!==game.face ? "　切符 −1" : "";
+    open((multiple ? "道を選ぶ" : "行き先")+"　"+game.steps+"マス"+ticket);
+    const list = node("div","options route-list");
+    const depart = i => {
+      if (modal.open && game.options===paths) update(()=>M.depart(game,i));
+    };
+    const road = i => paths[i].map(id=>game.lots[id].name).join(" → ");
+    if (!choices) {
+      for (const [id,indices] of stops) {
+        const i = indices[0], t = game.lots[id], fork = indices.length>1;
+        const entry = button("",()=>fork ? routes(id) : depart(i),"option route-stop");
+        destinationRow(entry,t);
+        if (fork) entry.append(node("span","route-fork",indices.length+"通り ›"));
+        else routeVia(entry,paths[i]);
+        entry.title = fork ? tileSummary(t) : road(i);
+        list.append(entry);
+      }
+      content.append(list);
+      return;
+    }
+
+    const summary = node("div","route-stop destination");
+    destinationRow(summary,game.lots[destination]);
+    content.append(summary);
+    const back = button("行き先一覧",()=>routes(),"flat");
+    if (!multiple) {
+      routeVia(summary,paths[choices[0]]);
+      group(back,button("ここに進む",()=>depart(choices[0])));
+      return;
+    }
+    // Only divergent paths to the same stop need directions. Match the board after rotation.
+    const arrows = choices.map(i=>{
+      const entry = button("",()=>depart(i),"option route-path");
+      const turns = node("b","route-arrows");
+      entry.append(turns);
+      routeVia(entry,paths[i]);
+      entry.title = road(i);
+      entry.setAttribute("aria-label",entry.title);
+      list.append(entry);
+      return turns;
+    });
+    refreshMap = ()=>arrows.forEach((label,j)=>{label.textContent=V.pathDirections(game,paths[choices[j]]);});
+    refreshMap();
     content.append(list);
-    if (target) group(button("ほかの行き先",()=>routes(),"flat"),button("盤面に戻る",dismiss,"secondary"));
+    group(back);
   }
 
   function description(t) {
@@ -898,7 +954,8 @@
     open("星見商会の遊び方");
     const entries = [
       ["勝つには","あなたは白猫のシロです。店と株と現金の合計を "+M.money(game.board.target)+" 以上にして、一番早く銀行へ戻ると優勝。誰かが破産したら残りの人の総資産で決算します。"],
-      ["分岐で進路を選ぶ","サイコロを振り、縁が光るマスを押すと、到着先と道順を確認できます。直前のマスには戻れません。＋で拡大し、ドラッグや右上の小地図で場所を移せます。小地図の白枠は表示範囲、黄枠は行き先です。"],
+      ["行き先を選ぶ","光るマスか「行き先」の一覧から選びます。一覧の「経由」は途中の紋章や銀行です。同じマスに着く道が複数あるときは、進みたい矢印の列を押します。直前のマスには戻れません。"],
+      ["盤面を拡大する","＋で拡大すると駒を追って地図が動きます。ドラッグや右上の小地図で表示位置を変えられます。小地図の白枠は表示範囲、黄枠は行き先です。"],
       ["星の切符","出目のあとに「−1」「＋1」を押して歩数を調整できます。もう一度押すと元の出目に戻ります。行き先決定時に1枚消費。給料や星祭りで入手し、3枚まで持てます。"],
       ["4つの紋章","太陽・月・葉・雪を通り、銀行へ戻ると給料を受け取ってレベルアップ。基本給680 Gにレベル×110 Gと持ち店の価値の1割が加わります。そろうまで紋章を持ち越せます。"],
       ["目標金額","左上の目標を押すとステージ別に変更できます。手番の人が銀行で変更後の目標に達している場合はその場で優勝です。"],
