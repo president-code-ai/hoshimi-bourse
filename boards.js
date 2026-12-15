@@ -4,7 +4,7 @@ const Boards = (() => {
   // A～Hは地区、0～3は太陽・月・葉・雪。@ は銀行、+ は取引所、* は祭り、? はカード。
   // 通りの上下左右にあるマス同士はすべて行き来できる。
   const streets = [
-    ["花潮みなと市", 6500, [
+    ["花潮みなと市", [
       "AAA0BB?1CCC",
       "A....B....C",
       "?....B....C",
@@ -13,7 +13,7 @@ const Boards = (() => {
       "G....F....H",
       "GGG3?FF2HHH"
     ]],
-    ["苺坂と水車小径", 6700, [
+    ["苺坂と水車小径", [
       "A0BBB....",
       "A...B....",
       "A...@CCCC",
@@ -22,7 +22,7 @@ const Boards = (() => {
       "....*...E",
       "....+?3EE"
     ]],
-    ["夕映えレンガ街", 7000, [
+    ["夕映えレンガ街", [
       "AAAAA1BBCCC",
       "0..?...B..C",
       "D..E...B..2",
@@ -31,7 +31,7 @@ const Boards = (() => {
       "D..E...G..F",
       "*?+@HHHGG3F"
     ]],
-    ["白樺の湯けむり街", 7100, [
+    ["白樺の湯けむり街", [
       "..0AAAABB..",
       "..C.....B..",
       "CCCDDDDDB?+",
@@ -40,7 +40,7 @@ const Boards = (() => {
       "..G.....?..",
       "..GGHHHH2.."
     ]],
-    ["銀河の二重環", 7400, [
+    ["銀河の二重環", [
       "A0BBBB?1C",
       "A.......C",
       "A.DD@EE.C",
@@ -49,7 +49,7 @@ const Boards = (() => {
       "F.......G",
       "F3HHHH?2G"
     ]],
-    ["鯨島の三つ橋", 7500, [
+    ["鯨島の三つ橋", [
       "AAAA?.BB3CC",
       "0...DDB...C",
       "E...D.B...C",
@@ -58,7 +58,7 @@ const Boards = (() => {
       "E...GFF...2",
       "E*1GG.?HHHH"
     ]],
-    ["ひばりの風車丘", 7700, [
+    ["ひばりの風車丘", [
       "AAAA?BBCCCC",
       "0....B....3",
       "D....B....E",
@@ -67,7 +67,7 @@ const Boards = (() => {
       "..?.....F..",
       "..1GGGGG2.."
     ]],
-    ["茜雲の坂道", 8000, [
+    ["茜雲の坂道", [
       "AAAAA?BBBB",
       "0.C......1",
       "D.C......E",
@@ -76,7 +76,7 @@ const Boards = (() => {
       "3......F.2",
       "?GGGGG*F?+"
     ]],
-    ["雪灯りの三連湖", 8200, [
+    ["雪灯りの三連湖", [
       "0AAA.......",
       "B..AA@CC...",
       "B..?...C...",
@@ -85,7 +85,7 @@ const Boards = (() => {
       "...D*FFF..E",
       ".......F??3"
     ]],
-    ["流星大通り", 8500, [
+    ["流星大通り", [
       "..AA0BB..",
       "..A...B..",
       "?+ACCCBB?",
@@ -96,7 +96,7 @@ const Boards = (() => {
       "..F...H..",
       "..FF2HH.."
     ]],
-    ["南風の島めぐり", 8700, [
+    ["南風の島めぐり", [
       "AAA........",
       "0.A.BBB....",
       "C.?.+.B.2DD",
@@ -105,7 +105,7 @@ const Boards = (() => {
       "....E?F.G.3",
       "........GGG"
     ]],
-    ["木漏れ日の並木町", 9000, [
+    ["木漏れ日の並木町", [
       "0AAAABBB?1",
       "+......B.C",
       "DD?EE..F.C",
@@ -114,7 +114,7 @@ const Boards = (() => {
       "D.G......C",
       "3?GG+HHHH2"
     ]],
-    ["黄昏の劇場広場", 9400, [
+    ["黄昏の劇場広場", [
       "...AABBB...",
       "C0AA...BB2D",
       "C..?...+..D",
@@ -123,7 +123,7 @@ const Boards = (() => {
       "?1GG...HH3*",
       "...GG?HH..."
     ]],
-    ["氷晶の大回廊", 9900, [
+    ["氷晶の大回廊", [
       "A0BBCCDDDD",
       "A.B..C...3",
       "A.B..C...E",
@@ -132,7 +132,7 @@ const Boards = (() => {
       "1....?.G.E",
       "*HHHHH+G2E"
     ]],
-    ["星見の大祝祭", 10500, [
+    ["星見の大祝祭", [
       "..AAA3B..",
       "..?.A.B..",
       "CCCC@BB+?",
@@ -206,7 +206,7 @@ const Boards = (() => {
   const seals = ["太陽", "月", "葉", "雪"];
   const prices = [140, 190, 240, 285, 330];
 
-  function build([name, target, map], id) {
+  function build([name, map], id) {
     const cols = map[0].length;
     const rows = map.length;
     const theme = quarters[id % quarters.length];
@@ -250,7 +250,7 @@ const Boards = (() => {
       positions[y + 1]?.[x], positions[y][x - 1]
     ].filter(index => index >= 0));
     const bank = tiles.findIndex(tile => tile.kind === "bank");
-    return { id, name, cols, rows, tiles, links, bank, districts, target };
+    return { id, name, cols, rows, tiles, links, bank, districts, target:100000, survival:false };
   }
   return streets.map(build);
 })();

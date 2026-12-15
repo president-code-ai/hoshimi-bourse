@@ -30,41 +30,31 @@ const Sprites = (() => {
           pixels[i - side] || pixels[i + side]) return ink;
       return null;
     }
-    const runs = [];
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = side;
+    const g = canvas.getContext("2d");
     for (let y = 0; y < side; y++) {
       for (let x = 0; x < side;) {
         const color = colorAt(x, y);
         let end = x + 1;
         while (end < side && colorAt(end, y) === color) end++;
-        if (color) runs.push([x, y, end, color]);
+        if (color) {
+          g.fillStyle = color;
+          g.fillRect(x,y,end-x,1);
+        }
         x = end;
       }
     }
-    return {side, runs};
+    return canvas;
   }
 
   function draw(ctx, image, x, y, size) {
     if (!image || !(size > 0)) return;
-    const {side, runs} = image;
-    const left = x - size / 2, top = y - size / 2;
-    // Snap neighbouring runs to the same screen pixels, including high-DPI canvases.
-    const matrix = ctx.getTransform?.();
-    const align = matrix && !matrix.b && !matrix.c && matrix.a > 0 && matrix.d > 0;
-    function edges(origin, scale, offset) {
-      return Array.from({length:side + 1}, (_, i) => {
-        const value = origin + size * i / side;
-        if (!align || i === 0 || i === side) return value;
-        const rounded = (Math.round(value * scale + offset) - offset) / scale;
-        return Math.min(origin + size, Math.max(origin, rounded));
-      });
-    }
-    const xs = edges(left, matrix?.a, matrix?.e), ys = edges(top, matrix?.d, matrix?.f);
-    ctx.save();
-    for (const [start, row, end, color] of runs) {
-      ctx.fillStyle = color;
-      ctx.fillRect(xs[start], ys[row], xs[end] - xs[start], ys[row + 1] - ys[row]);
-    }
-    ctx.restore();
+    // One nearest-neighbour blit per sprite, also when panning at high DPI.
+    const smooth = ctx.imageSmoothingEnabled;
+    if (smooth) ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image,x-size/2,y-size/2,size,size);
+    if (smooth) ctx.imageSmoothingEnabled = true;
   }
 
   const outfits = [
@@ -181,10 +171,15 @@ const Sprites = (() => {
     });
   }
 
-  function storefront(level) {
+  const facades = [
+    [red,berry,"#ffac7a"], ["#388cd6","#285287","#83e5ff"],
+    ["#69b351","#277250","#bbef77"], ["#9861ca","#5d438a","#dcb3ff"],
+    ["#ffb030","#b85f29","#fff391"], ["#22b6aa","#196779","#7ff0cf"],
+    ["#ed7cb5","#aa3c73","#ffc7cf"], ["#bb8250","#764643","#f6ce89"]
+  ];
+  function storefront(level, district) {
     return sprite(24, (box, stamp) => {
-      const building = [red, "#428ac8", teal, "#7266b5"][level];
-      const dark = [berry, "#36548d", "#235978", "#433c77"][level];
+      const [building,dark,light]=facades[district];
       if (level >= 2) {
         box(5, 5, 14, 12, dark);
         box(6, 5, 12, 11, building);
@@ -201,27 +196,44 @@ const Sprites = (() => {
           }
         }
       }
-      box(3, 13, 18, 8, honey);box(4, 13, 16, 7, cream);
-      box(5, 15, 7, 4, slate);box(5, 15, 6, 3, sky);box(5, 15, 3, 1, shine);
-      box(14, 15, 4, 6, dark);box(15, 16, 2, 2, gold);
+      box(3,13,18,8,honey);box(4,13,16,7,cream);
+      box(5,14,7,5,slate);box(5,14,6,4,sky);box(5,14,3,2,shine);
+      box(13,14,6,7,dark);box(14,15,4,4,gold);box(14,15,2,2,level>=2 ? shine : light);
       if (level < 2) {
-        box(5, 7, 14, 3, cream);
-        box(4, 6, 16, 2, dark);box(6, 5, 12, 1, building);
+        box(4,6,16,4,cream);
+        box(3,6,18,2,dark);
+        if (district===1 || district===4 || district===7) {
+          for(let i=0;i<5;i++) {
+            box(4+i,6-i,16-2*i,1,building);
+            box(4+i,6-i,2,1,light);
+          }
+          box(15,2,2,3,dark);
+        } else if (district===2 || district===6) {
+          box(5,4,14,3,building);box(7,3,10,3,building);
+          box(8,2,8,2,light);
+          for(const x of [5,10,15]) box(x,5,3,2,cream);
+        } else {
+          box(5,4,14,3,building);box(6,3,12,1,light);
+          box(5,6,14,1,light);
+        }
         if (level === 1) {
-          box(9, 3, 6, 5, honey);box(10, 4, 4, 3, gold);box(11, 4, 1, 2, shine);
+          box(8,3,8,6,honey);box(9,3,6,5,gold);box(10,4,2,2,shine);
         }
       }
       const y = level < 2 ? 9 : 13;
       box(2, y + 1, 20, 2, dark);
       for (let i = 0; i < 5; i++) {
         const x = 2 + 4 * i;
-        box(x, y, 4, 2, i % 2 ? shine : building);
-        box(x, y + 2, 4, 1, i % 2 ? "#f1ce99" : dark);
+        box(x,y,4,3,i%2?shine:building);
+        box(x,y,4,1,i%2?cream:light);
+        box(x,y+2,4,1,i%2?"#f2c790":dark);
+        box(x+1,y+3,2,1,i%2?"#f2c790":dark);
       }
       if (level === 0) {
-        stamp(4, 13, ["..g..g..", ".rr.ggo.", "orr.ooo.", "bbbbbbbb"], {g:mint, r:red, o:gold, b:honey});
+        stamp(4,16,["..g..g..",".rr.ggo.","orr.ooo.","bbbbbbbb"],{g:mint,r:building,o:gold,b:honey});
       }
-      box(2, 21, 20, 1, dark);
+      box(2,21,20,1,dark);
+      box(3,20,9,1,light);
     });
   }
 
@@ -318,19 +330,19 @@ const Sprites = (() => {
   }));
 
   const actors = outfits.map((_, id) => [0, 1, 2].map(pose => merchant(id, pose)));
-  const shops = [0, 1, 2, 3].map(storefront);
+  const shops = facades.map((_, d) => [0,1,2,3].map(level => storefront(level,d)));
   const facilities = {bank:sprite(24, bank), exchange:sprite(24, exchange),
     chance:sprite(24, chance), festival:sprite(24, festival)};
 
   function actor(ctx, id, x, y, size, pose = 0) {
     draw(ctx, actors[id]?.[pose] ?? actors[id]?.[0], x, y, size);
   }
-  function icon(ctx, kind, x, y, size, variant = 0) {
-    const image = kind === "shop" ? shops[variant] : kind === "seal" ? seals[variant] : facilities[kind];
+  function icon(ctx, kind, x, y, size, variant = 0, district = 0) {
+    const image = kind === "shop" ? shops[district]?.[variant] : kind === "seal" ? seals[variant] : facilities[kind];
     draw(ctx, image, x, y, size);
   }
   function die(ctx, n, x, y, size) {
     draw(ctx, dice[n - 1], x, y, size);
   }
-  return {actor, icon, die};
+  return {actor, icon, die, pips};
 })();

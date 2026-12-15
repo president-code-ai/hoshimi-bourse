@@ -22,7 +22,7 @@ const Rivals = (() => {
   }
 
   function journey(g) {
-    const p = M.active(g), home = M.total(g, p) >= g.board.target;
+    const p = M.active(g), home = M.reachedTarget(g,p);
     const scores = new Map();
     let best = { score: -Infinity };
     function evaluate(path) {

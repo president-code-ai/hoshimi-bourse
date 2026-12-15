@@ -10,24 +10,39 @@
 </head>
 <body>
 <main id="game" aria-label="星見商会">
+  <canvas id="harbor" aria-hidden="true"></canvas>
   <canvas id="world" aria-label="街の地図。マスを押すと詳細を表示します。道順とお店はボタンからも選べます。"></canvas>
-  <div id="playfield" aria-hidden="true"></div>
+  <div id="playfield" aria-hidden="true">
+    <div id="dice" class="window" hidden>
+      <b id="thrower"></b>
+      <canvas id="face" width="400" height="320"></canvas>
+      <strong id="count"></strong>
+    </div>
+  </div>
   <canvas id="overview" hidden tabindex="0" aria-label="小地図。押した位置へ表示を移動します。矢印キーでスクロール、Homeキーで手番の人に戻ります。" title="押した場所を表示・Homeキーで現在地"></canvas>
   <div class="window stage-window">
     <button id="stage" aria-label="ステージ選択" aria-describedby="city" aria-haspopup="dialog">
       <strong id="city"></strong>
       <span class="fold" aria-hidden="true">▾</span>
     </button>
-    <button id="goal-settings" class="goal" aria-label="目標金額を設定" aria-describedby="goal" aria-haspopup="dialog" title="目標金額を設定">
-      <span aria-hidden="true">★</span> 目標 <b id="goal"></b>
+    <button id="goal-settings" class="goal" aria-label="勝利条件・目標金額を設定" aria-describedby="goal" aria-haspopup="dialog" title="勝利条件・目標金額を設定">
+      <span aria-hidden="true">★</span><strong id="rule-caption">目標</strong><b id="goal"></b>
     </button>
   </div>
   <div class="tools">
-    <button id="zoom" class="tool" aria-label="盤面を拡大" title="盤面を拡大">＋</button>
+    <button id="zoom" class="tool" aria-label="盤面を拡大" title="盤面を拡大">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M6.5 10h7"/><path class="plus" d="M10 6.5v7"/></svg>
+    </button>
     <button id="pace" class="tool" aria-label="CPUの速さ" title="CPUの速さ">1×</button>
-    <button id="sound" class="tool" aria-label="効果音" aria-pressed="false" title="効果音">♪</button>
-    <button id="full" class="tool" aria-label="全画面" title="全画面">⛶</button>
-    <button id="menu" class="tool" aria-label="メニュー" title="メニュー">☰</button>
+    <button id="sound" class="tool" aria-label="効果音" aria-pressed="false" title="効果音">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="mute" d="m17 10 5 5m0-5-5 5"/></svg>
+    </button>
+    <button id="full" class="tool" aria-label="全画面" title="全画面">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></svg>
+    </button>
+    <button id="menu" class="tool" aria-label="メニュー" title="メニュー">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    </button>
   </div>
   <div id="players" aria-label="各プレイヤーの資産"></div>
   <div class="shortcuts">
@@ -46,11 +61,6 @@
     <div id="actions"></div>
   </section>
   <div id="handoff" class="window" hidden aria-hidden="true"></div>
-  <div id="dice" class="window" hidden aria-hidden="true">
-    <b id="thrower"></b>
-    <canvas id="face" width="112" height="112"></canvas>
-    <strong id="count"></strong>
-  </div>
   <div id="hover" hidden></div>
   <div id="price-news" class="window" role="status" aria-live="polite" hidden></div>
 </main>
@@ -61,8 +71,10 @@
 <script src="boards.js"></script>
 <script src="game.js"></script>
 <script src="rivals.js"></script>
+<script src="landmarks.js"></script>
 <script src="landscape.js"></script>
 <script src="sprites.js"></script>
+<script src="effects.js"></script>
 <script src="view.js"></script>
 <script src="audio.js"></script>
 <script src="play.js"></script>

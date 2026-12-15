@@ -5,31 +5,31 @@ const Landscape = (() => {
   const TILE = 40;
   const seasons = [
     {
-      ocean: ["#58c8ca", "#40aebb", "#72d1cb", "#b4eee0"],
+      ocean: ["#57d9cb", "#147da8", "#4fc6ce", "#c1fff3"],
       land: ["#95c377", "#abd182", "#7eb273", "#67a16f"],
       leaf: ["#336f61", "#468960", "#69ac63", "#a1ce6e"],
       bloom: ["#986473", "#c77484", "#ef9ca5", "#ffd3b5"],
       beach: ["#efcf8d", "#e2b97c"], wash: "#ffeab20c"
     }, {
-      ocean: ["#5cc6b3", "#419fa6", "#7ed6c2", "#c2f1d1"],
+      ocean: ["#75d9b2", "#187798", "#75dfcf", "#d3ffe4"],
       land: ["#9bc460", "#b2d271", "#7caf58", "#579560"],
       leaf: ["#2b6950", "#448952", "#69b558", "#aadb63"],
       bloom: ["#347563", "#469d68", "#78c36c", "#c4df68"],
       beach: ["#dbca88", "#c5ab74"], wash: "#c2f66709"
     }, {
-      ocean: ["#f2ad84", "#9580a2", "#e4a88d", "#ffdb9b"],
+      ocean: ["#ffb26e", "#695d94", "#ed9d86", "#ffe1a2"],
       land: ["#c69a5a", "#e1b268", "#ad8655", "#93744f"],
       leaf: ["#895252", "#ac6843", "#df894d", "#efb861"],
       bloom: ["#89505e", "#be5754", "#e76f4f", "#ffb36c"],
       beach: ["#edd394", "#dbaf74"], wash: "#e86c4430"
     }, {
-      ocean: ["#8bcbd8", "#6193b5", "#97d2df", "#ddf4ee"],
+      ocean: ["#92dcf1", "#385997", "#9cdbea", "#ddf8ff"],
       land: ["#d6eae9", "#edf5ef", "#bddbdf", "#93b7cc"],
       leaf: ["#416979", "#638796", "#a9c7d1", "#f1f8f1"],
       bloom: ["#526d88", "#7f9cad", "#b9d0df", "#f2f8ff"],
       beach: ["#ddd8be", "#c9c4ad"], wash: "#a6ccee23"
     }, {
-      ocean: ["#485b91", "#283f75", "#5268a0", "#8dc5ce"],
+      ocean: ["#4c5594", "#131e55", "#4b74ae", "#91cde7"],
       land: ["#56857c", "#6e9c82", "#43716b", "#425c65"],
       leaf: ["#264c61", "#386872", "#50847f", "#65a78b"],
       bloom: ["#55496e", "#71588a", "#a27ca5", "#cf9daf"],
@@ -80,14 +80,21 @@ const Landscape = (() => {
     return {cells,island};
   }
 
-  function draw(ctx,width,height,board,layout) {
+  function scene(canvas,width,height,board,layout) {
     if (!(width > 0 && height > 0 && layout.step > 0)) return;
     const surface = document.createElement("canvas");
     const scale = layout.step / TILE;
-    surface.width = Math.ceil(width/scale);
-    surface.height = Math.ceil(height/scale);
-    const g = surface.getContext("2d");
-    const w = surface.width, h = surface.height;
+    const w=Math.ceil(width/scale), h=Math.ceil(height/scale);
+    const resolution=Math.min(1,2048/Math.max(w,h));
+    canvas.width=surface.width=Math.ceil(w*resolution);
+    canvas.height=surface.height=Math.ceil(h*resolution);
+    let g=surface.getContext("2d");
+    g.scale(canvas.width/w,canvas.height/h);
+    const ctx=canvas.getContext("2d");
+    const boats=[], jets=[], ripples=[], sights=[], chimneys=[];
+    const drift = stream(5129 + board.id);
+    const weather = Array.from({length:Math.min(56,Math.ceil(w*h/4300))},()=>
+      ({x:drift(w),y:drift(h),rate:5+drift(9),phase:drift(60)*.1}));
     const x0 = Math.round(layout.x/scale), y0 = Math.round(layout.y/scale);
     const theme = board.id % seasons.length;
     const {ocean, land, leaf, bloom, beach, wash} = seasons[theme];
@@ -97,7 +104,7 @@ const Landscape = (() => {
     const waterRandom = stream(seed+9);
     const objects = [], lights = [];
     const outline = "#4b5459";
-    const pane = night ? "#ffcf69" : "#547d87";
+    const pane = night || theme===2 ? "#ffd66b" : "#547d87";
 
     function box(x,y,bw,bh,color) {
       g.fillStyle = color;
@@ -145,7 +152,17 @@ const Landscape = (() => {
       gradient.addColorStop(0,ocean[0]);
       gradient.addColorStop(1,ocean[1]);
       box(0,0,w,h,gradient);
-      for (let i=0; i<w*h/102; i++) {
+      const sunset=theme===2, glow=night?"#cb93f535":sunset?"#ffffb08c":"#c4fff64d";
+      const u=Math.round(w*(board.id%3+1)/4);
+      const light=g.createRadialGradient(u,0,0,u,0,w*.48);
+      light.addColorStop(0,glow);
+      light.addColorStop(1,"#a4ffe500");
+      box(0,0,w,h,light);
+      for(let i=0;i<120;i++) {
+        const y=waterRandom(h),x=u+waterRandom(58+Math.round(y*.14))-29-Math.floor(y*.07);
+        box(x,y,2+waterRandom(17),1,sunset?"#ffdc9678":"#fffddf29");
+      }
+      for (let i=0; i<Math.min(5500,w*h/135); i++) {
         const x=waterRandom(w), y=waterRandom(h);
         box(x,y,3+waterRandom(12),1,waterRandom(2)?"#f1ffdf24":"#185e861a");
         if (i%4===0) {
@@ -153,16 +170,8 @@ const Landscape = (() => {
           box(x+7,y+1,4,1,ocean[2]);
           box(x+4,y,3,1,ocean[3]);
         }
-        if (i%27===0) glint(x,y,ocean[3]);
-      }
-      for (let i=0; i<7; i++) {
-        const x=waterRandom(w), y=waterRandom(h);
-        for (let j=0; j<3; j++) {
-          const bx=x+j*11, by=y+(j%2)*5;
-          box(bx,by,2,1,"#fcfae7");
-          box(bx+2,by+1,2,1,"#fcfae7");
-          box(bx+4,by,2,1,"#fcfae7");
-        }
+        if (i%7===0 && shoreDistance(x-x0,y-y0)>29) ripples.push({x,y,phase:i*.754});
+        if (night && !(i%9)) glint(x,y,"#b8bfffaa");
       }
     }
     function shoreDistance(x,y) {
@@ -281,6 +290,7 @@ const Landscape = (() => {
         }
       }
       box(x-a+2,y-23,2*a-3,2,winter?"#fffcf0":p[3]);
+      if (winter || (x+2*y)%3===0) chimneys.push([x+a-5,y-26]);
       box(x+a-6,y-26,3,7,"#995e48");
       box(x+a-7,y-26,5,2,"#f6cea0");
       if (wide) {
@@ -317,6 +327,7 @@ const Landscape = (() => {
       lights.push([x,y-19]);
     }
     function fountain(x,y) {
+      jets.push([x,y]);
       oval(x,y+2,13,7,"#7c9579");
       oval(x,y,13,7,"#ede1b8");
       oval(x,y,11,5,ocean[1]);
@@ -366,12 +377,10 @@ const Landscape = (() => {
         if (edge<0) continue;
         const x=edge*TILE+dir*21, y=row*TILE;
         boardwalk(x,y,dir);
-        if (dir<0?x0+x>52:w-x0-x>52) sailboat(x+dir*38,y+9,dir<0?"#e87054":"#f6ad56");
+        if (dir<0?x0+x>52:w-x0-x>52) boats.push([x+dir*38,y+9,dir<0?"#e87054":"#ffba50"]);
       }
-      if (x0>103) {
-        sailboat(-x0+35,Math.floor(h*.66)-y0,"#f5cc74");
-        sailboat(w-x0-30,Math.floor(h*.27)-y0,"#e17257");
-      }
+      if (x0>103) boats.push([-x0+35,Math.floor(h*.66)-y0,"#f5cc74"]);
+      if (w-x0-(board.cols-1)*TILE>103) boats.push([w-x0-30,Math.floor(h*.27)-y0,"#e17257"]);
     }
     function town() {
       const lots=[];
@@ -387,15 +396,16 @@ const Landscape = (() => {
           if (cells[y+1]?.[x]==="block") box(tx+10,ty+17,5,8,"#e7c58d");
         }
       }
+      const {sites,reserved}=Landmarks.reserve(lots,cells,board);
       const cx=(board.cols-1)/2, cy=(board.rows-1)/2;
       const centerDistance=p=>Math.hypot(p.x-cx,p.y-cy)+(cells[p.y-1]?.[p.x]==="block"?0:3);
       lots.sort((a,b)=>centerDistance(a)-centerDistance(b));
-      lots.forEach(({tx,ty,x,y},i)=>{
+      lots.filter(p=>!reserved(p.x,p.y)).forEach(({tx,ty,x,y},i)=>{
         const rng=stream(seed+97*x+1183*y);
         const roof=(x+2*y+board.id)%roofColors.length;
         const pick=(x*3+y*5+board.id)%7;
-        const tall=cells[y-1]?.[x]==="block";
-        if (i===0 && tall) {
+        const tall=cells[y-1]?.[x]==="block"&&!reserved(x,y-1);
+        if (i===0 && tall && theme!==2) {
           sprite(ty+9,()=>clockTower(tx-2,ty+9));
         } else if (i===1||pick===0) {
           sprite(ty+7,()=>fountain(tx-2,ty+5));
@@ -427,6 +437,19 @@ const Landscape = (() => {
       }
       objects.sort((a,b)=>a.y-b.y);
       for (const object of objects) object.paint();
+      for(const {cx,cy,cols,rows,kind} of sites) {
+        const x=cx*TILE, y=cy*TILE;
+        box(x-cols*20+2,y-rows*20+2,cols*40-4,rows*40-4,land[1]);
+        if(cols>1 && rows>1) {
+          for(const dir of [-1,1]) {
+            tree(x+dir*29,y-15,6,bloom);
+            tree(x+dir*32,y+17,5,leaf);
+            flowers(x+dir*25,y+27,stream(seed+dir));
+            lamp(x+dir*31,y+31);
+          }
+        }
+        sights.push(Landmarks.place(g,kind,x,y,cols*40-4,rows*40-4,theme));
+      }
     }
 
     water();
@@ -439,16 +462,122 @@ const Landscape = (() => {
     box(0,0,w,h,wash);
     if (night) {
       for (const [x,y] of lights) {
-        oval(x+x0,y+y0,5,5,"#ffb35a27");
+        oval(x+x0,y+y0,9,8,"#ffb67316");
+        oval(x+x0,y+y0,5,5,"#ffb35a36");
         glint(x+x0,y+y0,"#ffdb79");
         dot(x+x0,y+y0,"#fffde0");
       }
     }
-    ctx.save();
-    ctx.imageSmoothingEnabled=false;
-    ctx.drawImage(surface,0,0,w*scale,h*scale);
-    ctx.restore();
+    // Animate at the native pixel-art resolution. No prices or pawns on this layer.
+    function frame(t) {
+      g=ctx;
+      g.drawImage(surface,0,0);
+      g.save();
+      g.scale(canvas.width/w,canvas.height/h);
+      for(const {x,y,phase} of ripples) {
+        const f=Math.sin(t*1.9+phase), u=x+Math.round(3*Math.cos(t+phase));
+        if(f>.91) glint(u,y,"#fffcd9c0");
+        else if(f>-.1) box(u-2,y,3+Math.round(f*5),1,ocean[3]);
+        else box(u+3,y,3,1,ocean[2]);
+      }
+      g.save();
+      g.translate(x0,y0);
+      for (const [x,y,flag] of boats) sailboat(x+Math.round(Math.sin(t*.7+x)*2),y+Math.round(Math.sin(t*2+x)),flag);
+      for (const [x,y] of jets) {
+        for(let i=0;i<3;i++) {
+          const f=(t*1.28+x*.01+i/3)%1;
+          for(const dir of [-1,1]) {
+            const dx=Math.round(7*f), dy=Math.round(-15-12*f+26*f*f);
+            box(x+dir*dx,y+dy,1,2,"#edfffc");
+          }
+        }
+      }
+      for(const [x,y] of chimneys) {
+        for(let j=0;j<3;j++) {
+          const f=(t*.27+j/3)%1;
+          const u=x+Math.round(f*(6+3*Math.sin(t+x+f*3))),v=y-Math.round(f*11);
+          box(u,v,1+Math.round(f*4),2,f>.65?"#fff6e439":"#fffde699");
+        }
+      }
+      for(const animate of sights) animate(g,t);
+      g.restore();
+      if (night) {
+        const f=(t%9)/2.3;
+        if(f<1) {
+          const x=Math.round(w*(1.1-f*1.2)),y=Math.round(h*(.08+f*.66));
+          for(let i=0;i<23;i++) box(x+2*i,y-Math.round(i*.65),2,1,i<7?"#ffeaadbe":"#9df0ff7d");
+          glint(x,y,"#fffdd7");
+        }
+      } else if (!winter) {
+        const u=Math.round((t*17)%(w+50))-36;
+        for(let k=0;k<3;k++){
+          const x=u+k*12,y=Math.round(h*.235+Math.sin(t*.74+k*.7)*7)+(k%2)*7;
+          if(shoreDistance(x-x0,y-y0)<23) continue;
+          const wing=Math.round(Math.sin(t*4+k*.6));
+          for (const dir of [-1,1]) {
+            box(x+dir,y,2,1,"#fffde6");
+            box(x+dir*3,y-wing,2,1,"#fffde6");
+          }
+        }
+      }
+      for (const {x,y,rate,phase} of weather) {
+        const u=Math.floor((x+12+Math.sin(t*.83+phase)*9+t*(night ? 1:4))%w);
+        const v=Math.floor((y+t*(night?2:rate))%h);
+        if (night) {
+          const light=Math.cos(t*1.2+phase);
+          if(light>.94) glint(u,v,"#ffeda2b5");
+          else if(light>.05) dot(u,v,"#ffe1a4aa");
+        } else if (winter) {
+          box(u,v,rate>10?2:1,rate>10?2:1,"#fffffff0");
+        } else {
+          box(u,v,2,1,theme===0?"#ffd9d7":theme===1?"#cef57a":"#ffda76");
+          dot(u+Math.round(Math.cos(phase+t*2)),v+1,theme===0?"#ffaab0a6":"#ffbc695e");
+        }
+      }
+      g.restore();
+    }
+    return {frame,width:w*scale,height:h*scale};
   }
 
-  return {draw};
+  // A lightweight atlas for the stage menu shares the town plan and the sight
+  // painters. It does not start any timers or build fifteen full landscapes.
+  function postcard(c,board,step,x0,y0) {
+    const {cells}=geography(board);
+    const theme=board.id%seasons.length;
+    const {ocean,land,beach,leaf,bloom}=seasons[theme];
+    const {width,height}=c.canvas;
+    const water=c.createLinearGradient(0,0,0,height);
+    water.addColorStop(0,ocean[0]);
+    water.addColorStop(1,ocean[1]);
+    function pixel(x,y,w,h,color) {
+      c.fillStyle=color;
+      c.fillRect(Math.round(x),Math.round(y),Math.ceil(w),Math.ceil(h));
+    }
+    pixel(0,0,width,height,water);
+    const rng=stream(1148+board.id);
+    for(let i=0;i<125;i++) pixel(rng(width),rng(height),2+rng(8),1,ocean[2]);
+    const lots=[];
+    for(const [radius,color] of [[.75,ocean[2]],[.66,beach[0]],[.55,land[0]]]) {
+      for(let y=0;y<board.rows;y++)for(let x=0;x<board.cols;x++) {
+        if (cells[y][x]==="sea") continue;
+        const half=step*radius;
+        pixel(x0+x*step-half,y0+y*step-half,2*half,2*half,color);
+        if (radius===.55 && cells[y][x]==="block") lots.push({x,y});
+      }
+    }
+    const {sites,reserved}=Landmarks.reserve(lots,cells,board);
+    for(const {x,y} of lots) {
+      if(reserved(x,y))continue;
+      const u=x0+step*x,v=y0+step*y;
+      for(const dir of [-1,1]) {
+        const color=rng(3) ? leaf : bloom, x=u+dir*step*.22, y=v+(rng(10)-4);
+        pixel(x-4,y-3,9,7,color[0]);pixel(x-4,y-5,8,7,color[2]);pixel(x-3,y-5,5,3,color[3]);
+      }
+    }
+    for(const {cx,cy,cols,rows,kind} of sites) {
+      const animate=Landmarks.place(c,kind,Math.round(x0+step*cx),Math.round(y0+step*cy),cols*step,rows*step,theme);
+      animate(c,1);
+    }
+  }
+  return {scene,postcard};
 })();

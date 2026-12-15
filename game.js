@@ -23,7 +23,7 @@ const Hoshimi = (() => {
 
   function start(board, random = Math.random) {
     const players = names.map((name, id) => ({
-      name, id, cash: 2000, pos: board.bank, prev: -1, seals: 0, level: 1,
+      name, id, cash: 2000, pos: board.bank, prev: -1, seals: 0, level: 1, outRank: 0,
       tickets: 1, shares: board.districts.map(() => 0)
     }));
     const lots = board.tiles.map((tile, id) => ({ ...tile, id, owner: -1, added: 0 }));
@@ -37,7 +37,7 @@ const Hoshimi = (() => {
       options: [], path: [], sold: false, opening: true, winner: null, card: null,
       payment: null, tray: cardTray(random), random, priceHistory: [],
       message: "出発前に株を買えます",
-      history: [board.name + "で開幕。目標は " + money(board.target) + "。"]
+      history: [board.name + "で開幕。" + (board.survival ? "最後の1人まで対戦。" : "目標は "+money(board.target)+"。")]
     };
   }
 
@@ -81,7 +81,7 @@ const Hoshimi = (() => {
       if (a === b) return 0;
       if (a.id === g.winner) return -1;
       if (b.id === g.winner) return 1;
-      return total(g, b) - total(g, a) || b.cash - a.cash || a.id - b.id;
+      return a.outRank - b.outRank || total(g, b) - total(g, a) || b.cash - a.cash || a.id - b.id;
     });
   }
 
@@ -109,21 +109,26 @@ const Hoshimi = (() => {
     announce(g, reason + "　" + winner.name + "が優勝！");
   }
 
+  function reachedTarget(g,p) {
+    return !g.board.survival && !p.outRank && total(g,p)>=g.board.target;
+  }
+
   function checkGoal(g) {
     const p = active(g);
-    if (p.pos !== g.board.bank || total(g, p) < g.board.target) return false;
+    if (p.pos !== g.board.bank || !reachedTarget(g,p)) return false;
     finish(g, p, "目標総資産を達成して銀行に帰還。");
     return true;
   }
 
-  function setGoal(g, value) {
-    if (!validGoal(value) || g.phase === "finished" || value === g.board.target) return false;
-    const old = g.board.target;
-    g.board = {...g.board, target:value};
-    g.history.unshift("R." + g.round + "　目標総資産を " + fmt(old) + " → " + money(value) + " に変更。");
+  function setGoal(g, value, survival = g.board.survival) {
+    if (!validGoal(value) || typeof survival!=="boolean" || g.phase==="finished" ||
+        (value===g.board.target && survival===g.board.survival)) return false;
+    g.board = {...g.board, target:value, survival};
+    const rule = survival ? "最後の1人まで対戦します。" : "目標総資産を "+money(value)+" に設定しました。";
+    g.history.unshift("R." + g.round + "　" + rule);
     if (g.history.length > 150) g.history.pop();
     if (!checkGoal(g) && g.phase === "ready") {
-      g.message = total(g,active(g)) >= value ? "目標達成！ 銀行に戻れば優勝です。" : "目標総資産を " + money(value) + " に変更しました。";
+      g.message = reachedTarget(g,active(g)) ? "目標達成！ 銀行に戻れば優勝です。" : rule;
     }
     return true;
   }
@@ -336,7 +341,17 @@ const Hoshimi = (() => {
     const liquidation = sales.length ? sales.join("・") + "を換金。" : "";
     const bill = liquidation + t.name + "で " + p.name + " −" + money(paid) + "、" + merchant.name + " ＋" + money(paid) + "。";
     if (paid < due) {
-      finish(g, ranking(g).find(other => other.id !== p.id), bill + "買い物料 " + money(due) + " に届かず破産。");
+      // All shares and stores have already been liquidated. Keep player IDs
+      // stable for ownership, payment history and the shared card grid.
+      const remaining = ranking(g).filter(other=>other!==p && !other.outRank);
+      p.outRank = remaining.length+1;
+      const reason = bill+"買い物料 "+money(due)+" に届かず破産。";
+      if (!g.board.survival || remaining.length===1) {
+        finish(g,remaining[0],reason);
+      } else {
+        g.phase = "done";
+        announce(g,p.name+"が破産。残り"+remaining.length+"人"+(p.id===0?"　観戦に移ります":""),reason);
+      }
       return;
     }
     const outstanding = g.players.reduce((sum, other) => sum + other.shares[d.id], 0);
@@ -440,7 +455,7 @@ const Hoshimi = (() => {
       }
       const [a,b] = sides;
       for (const id of new Set([a.owner,b.owner])) {
-        if (id < 0) continue;
+        if (id < 0 || g.players[id].outRank) continue;
         const run = [...(a.owner === id ? a.cells.slice().reverse() : []),index,...(b.owner === id ? b.cells : [])];
         if (id === player && run.length > line.length) line = run;
         if (id !== player && run.length >= 3 && (!block || run.length > block.length))
@@ -456,19 +471,22 @@ const Hoshimi = (() => {
     if (!move) return false;
     const slot = g.tray[index], n = (slot.number - 1) % 8;
     const p = active(g);
-    let title, effect, detail;
+    let title, effect, detail, art = {kind:"coins"};
     if (n === 0 && p.seals !== 15) {
       const mark = seals.findIndex((_, i) => !(p.seals & bit(i)));
       p.seals |= bit(mark);
+      art = {kind:"seal",variant:mark};
       title = "旅人からの手紙";
       effect = seals[mark] + "の紋章を獲得";
       detail = countMarks(p) === 4 ? "4種類がそろいました。銀行に戻ると給料がもらえます。" : "残り " + (4-countMarks(p)) + " 種類で給料の準備が整います。";
     } else if (n === 1 && p.tickets < 3) {
       p.tickets++;
+      art = {kind:"ticket"};
       title = "流れ星の夜";
       effect = "星の切符 ＋1枚";
       detail = "出目を見てから歩数を1つ増減できます。手持ちは " + p.tickets + " 枚です。";
     } else if (n === 2) {
+      art = {kind:"exchange"};
       title = "出張取引所";
       effect = "株を買うチャンス";
       detail = "今いる場所で好きな1地区の株を最大99株まで購入できます。";
@@ -477,6 +495,7 @@ const Hoshimi = (() => {
       const old = quote(d), previous = prices(g);
       d.pressure += 2;
       recordPrices(g,previous,"チャンスカード");
+      art = {kind:"exchange"};
       title = d.name + "の観光ブーム";
       effect = "株価 " + old + " → " + money(quote(d));
       const gain = g.players[0].shares[d.id] * (quote(d) - old);
@@ -494,7 +513,7 @@ const Hoshimi = (() => {
     const stop = move.block ? names[move.block.id]+"の"+move.block.length+"連を阻止" : "";
     const outcome = [combo,stop].filter(Boolean).join(" ／ ");
     Object.assign(slot, {owner:p.id, title, effect, outcome});
-    g.card = { number:slot.number, title, effect, detail, market: n === 2, move, outcome };
+    g.card = { number:slot.number, title, effect, detail, art, market: n === 2, move, outcome };
     g.phase = "receipt";
     const summary = "「" + title + "」" + effect + (outcome ? "。"+outcome : "");
     announce(g,effect,"No." + slot.number + " " + summary + "。 " + detail);
@@ -511,8 +530,10 @@ const Hoshimi = (() => {
   function advance(g) {
     if (g.phase !== "done") return false;
     g.payment = null;
-    g.turn = (g.turn + 1) % g.players.length;
-    if (g.turn === 0) g.round++;
+    do {
+      g.turn = (g.turn + 1) % g.players.length;
+      if (g.turn === 0) g.round++;
+    } while (active(g).outRank);
     g.face = 0;
     g.steps = 0;
     g.phase = "ready";
@@ -520,14 +541,14 @@ const Hoshimi = (() => {
     g.opening = g.round === 1;
     const p = active(g);
     if (checkGoal(g)) return true;
-    if (total(g, p) >= g.board.target) g.message = "目標達成！ 銀行に戻れば優勝です。";
+    if (reachedTarget(g,p)) g.message = "目標達成！ 銀行に戻れば優勝です。";
     else if (p.seals === 15) g.message = "紋章がそろいました。銀行に戻って給料を受け取ろう。";
     else g.message = g.opening ? "出発前に株を買えます" : "";
     return true;
   }
 
   return { start, names, seals, active, countMarks, money, fmt, property, owned, quote, fee,
-    validGoal, setGoal, cardSide, awards, cardMove,
+    validGoal, setGoal, reachedTarget, cardSide, awards, cardMove,
     portfolio, total, ranking, expansionLimit, roll, reveal, routings, routes, depart, step,
     canBuy, canSell, order, purchasePlan, acquire, invest, pass, draw, acknowledge, advance, payDay };
 })();

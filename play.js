@@ -3,13 +3,18 @@
   const M = Hoshimi, V = CityView;
   const el = id => document.getElementById(id);
   const field = el("actions"), modal = el("sheet"), content = el("content");
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let quiet = false, reduced = motionPreference.matches;
+  document.documentElement.classList.toggle("quiet",reduced);
   let game = M.start(Boards[0]);
   const goals = Boards.map(b=>b.target);
+  let survival = false;
+  const ruleName = id => survival ? "最後の1人まで" : "目標 "+M.money(goals[id]);
   let refreshMap = null;
   let travelReport = false;
   let newsTimer = 0;
   let scheduled = 0, tossing = 0, speed = 1;
+  let illustration = 0;
   const human = () => game.players[0];
   const current = () => M.active(game);
   const here = () => game.lots[current().pos];
@@ -79,7 +84,7 @@
     }
   }
   function expireNews() {
-    if (newsTimer || el("price-news").hidden) return;
+    if (newsTimer || el("price-news").hidden || !el("dice").hidden) return;
     newsTimer = setTimeout(()=>{
       showNews([]);
       V.paint(game);
@@ -142,14 +147,42 @@
     refreshSoundSettings = null;
   }
 
+  function endIllustration() {
+    if (illustration) cancelAnimationFrame(illustration);
+    illustration = 0;
+  }
+  function panorama(player, art) {
+    endIllustration();
+    const canvas = node("canvas","panorama");
+    canvas.setAttribute("aria-hidden","true");
+    const draw = Effects.panorama(canvas,player,art);
+    const start = performance.now(), duration = art ? 1980 : 3300;
+    let last = start;
+    draw(reduced || document.hidden ? 1 : 0);
+    function renderFrame(now) {
+      illustration = 0;
+      if (!modal.open || document.hidden || reduced) return;
+      if (now-last>=40) {
+        draw((now-start)/1000);
+        last = now;
+      }
+      if (now-start<duration) illustration = requestAnimationFrame(renderFrame);
+    }
+    if (!reduced && !document.hidden) illustration = requestAnimationFrame(renderFrame);
+    return canvas;
+  }
+
   function stop() {
     clearTimeout(scheduled);
     scheduled = 0;
-    clearInterval(tossing);
+    if (tossing) cancelAnimationFrame(tossing);
+    tossing = 0;
   }
   function open(title, wide = false) {
     leaveSoundSettings();
     stop();
+    endIllustration();
+    V.activity(game,reduced,true);
     pauseNews();
     refreshMap = null;
     el("hover").hidden = true;
@@ -164,11 +197,13 @@
     if (!modal.open) return;
     leaveSoundSettings();
     refreshMap = null;
+    endIllustration();
     modal.close();
     schedule();
   }
   function restart(board) {
     stop();
+    endIllustration();
     refreshSoundSettings = null;
     Sound.stop();
     travelReport = false;
@@ -176,8 +211,9 @@
     refreshMap = null;
     V.stopMotion();
     modal.close();
-    game = M.start({...board,target:goals[board.id]});
+    game = M.start({...board,target:goals[board.id],survival});
     setZoom(V.layout(game, true));
+    V.activity(game,reduced,document.hidden);
     render();
     Sound.play("home");
   }
@@ -191,10 +227,43 @@
     group(button("対局に戻る",dismiss,"flat"),button("新しく始める",()=>restart(board)));
   }
 
+  function highlightChanges(accounts) {
+    if (reduced) return;
+    for (const p of game.players) {
+      if (p.outRank) continue;
+      const previous = accounts[p.id], wallet = el("players").children[p.id];
+      if (p.cash!==previous.cash) wallet.querySelector(".cash").classList.add(p.cash>previous.cash ? "received" : "spent");
+      const earned = p.seals & ~previous.seals;
+      if (earned) Array.from(wallet.querySelector(".marks").children).forEach((icon,i)=>{
+        if (earned & (1<<i)) icon.classList.add("earned");
+      });
+    }
+  }
+  function signalAction(before, level, seals, added) {
+    const p=current(), t=here(), pace=game.turn===0 ? 1 : speed;
+    if (game.phase==="finished" || reduced) return;
+    if (before==="walking") {
+      let kind = "";
+      if (p.level>level) kind="payday";
+      else if (seals!==p.seals) kind=p.seals===15 ? "complete" : "seal";
+      else if (game.payment) kind="pay";
+      else if (t.kind==="festival" && game.phase==="done") kind="festival";
+      if (kind) V.signal(game,t,kind,pace);
+    } else if (before==="expand" && game.phase==="done") {
+      const shop=game.lots.find(lot=>lot.added>added[lot.id]);
+      if (shop) V.signal(game,shop,"invest",pace);
+    } else if ((before==="vacant" || before==="take") && t.owner===p.id && game.phase==="done") {
+      V.signal(game,t,"shop",pace);
+    }
+  }
+
   function update(fn) {
     const before = game.phase, previousChange = game.priceHistory[0];
     const {seals:sealsBefore, cash, level} = current();
+    const accounts = game.players.map(p=>({cash:p.cash,seals:p.seals}));
+    const added = before==="expand" ? game.lots.map(t=>t.added) : null;
     if (!fn()) return;
+    endIllustration();
     travelReport = game.phase === "walking" &&
       (before === "market" || (before === "walking" && current().seals !== sealsBefore));
     if (game.priceHistory[0] !== previousChange) {
@@ -207,8 +276,10 @@
     if (before === "walking") V.hop(game,game.phase === "finished" ? 0 : stepTime);
     else if (before === "done") V.center(game,320);
     else if (game.phase === "walking") V.center(game,stepTime);
+    signalAction(before,level,sealsBefore,added);
     actionSound(before,cash,sealsBefore,level);
     render();
+    highlightChanges(accounts);
     if (before === "done" && game.phase === "ready") handoff();
     if (game.phase === "draw" && game.turn === 0) {
       pickCard();
@@ -219,24 +290,34 @@
     } else schedule();
   }
 
-  function drawFace(n) {
-    const ctx = el("face").getContext("2d");
-    ctx.clearRect(0,0,112,112);
-    Sprites.die(ctx,n,56,56,112);
+  function rollAnimation(duration,landing) {
+    const start=performance.now(), phase=game.phase;
+    const draw = now=>{
+      tossing = 0;
+      if (game.phase!==phase || document.hidden || modal.open || reduced) return;
+      const f = Math.max(0,Math.min(1,(now-start)/duration));
+      Effects.die(el("face"),game.face,landing ? 1 : f,landing ? f : 1);
+      if (f<1) tossing=requestAnimationFrame(draw);
+    };
+    tossing=requestAnimationFrame(draw);
   }
   function dice() {
     const rolling = game.phase === "rolling", result = game.phase === "revealed";
     el("dice").hidden = !(rolling || result);
+    // Leave the full reading time for a quote that coincides with a throw.
+    el("price-news").classList.toggle("deferred",rolling || result);
+    if (rolling || result) pauseNews();
     if (!rolling && !result) return;
     const spinning = rolling && !reduced;
     el("thrower").textContent = current().name + "のサイコロ";
-    el("dice").className = spinning ? "window toss" : "window";
+    el("dice").className = "window team"+game.turn+(spinning?" toss":" landed");
     el("count").textContent = spinning ? "ころころ…" : game.face + " マス";
-    drawFace(spinning ? 1 : game.face);
+    Effects.die(el("face"),game.face,spinning ? 0 : 1);
   }
 
   function schedule() {
     stop();
+    V.activity(game,reduced,modal.open || document.hidden);
     if (modal.open || document.hidden) {
       pauseNews();
       if (!document.hidden && modal.open && game.turn !== 0 && game.phase === "receipt") {
@@ -264,12 +345,14 @@
     }
     switch (game.phase) {
       case "rolling": {
-        let n = 1;
-        if (!reduced) tossing = setInterval(()=>drawFace(n = n%6+1), 78);
+        if (!reduced) rollAnimation(560/delay,false);
         later(()=>M.reveal(game), reduced ? 35 : 560);
         break;
       }
-      case "revealed": later(()=>M.routes(game), 1050); break;
+      case "revealed":
+        if (!reduced) rollAnimation(460/delay,true);
+        later(()=>M.routes(game),1050);
+        break;
       case "walking": later(()=>M.step(game), travelReport ? 1450 : reduced ? 65 : 202); break;
       case "done": later(()=>M.advance(game),game.payment ? 2200 : game.turn ? 1650 : 1500); break;
       case "receipt": break;
@@ -282,8 +365,15 @@
   }
 
   function playerWindow(p, rank) {
-    const active = current()===p && game.phase!=="finished";
+    const active = current()===p && !p.outRank && game.phase!=="finished";
     const b = button("",()=>assets(p.id),"window player team"+p.id+(active?" current":""));
+    if (p.outRank) {
+      b.classList.add("eliminated");
+      b.setAttribute("aria-label",p.name+"　破産　"+rank+"位");
+      b.append(V.sprite("portrait",p.id,72),node("b","name",p.id ? p.name : "あなた"),
+        node("span","net",rank+"位"),node("span","cash","破産"));
+      return b;
+    }
     const total = M.total(game,p);
     const marks = node("span","marks");
     const collected = [];
@@ -294,14 +384,14 @@
       marks.append(icon);
     });
     function balance(css, label, value) {
-      const line = node("span",css);
+      const line = node("span",css+(value>=1000000 ? " large-value" : ""));
       line.append(node("span","balance-label",label),node("b","",M.fmt(value)),node("span","currency"," G"));
       return line;
     }
     const status = "紋章 " + (collected.join("・") || "なし");
     b.setAttribute("aria-label",(active ? "手番中　" : "")+p.name+"　"+rank+"位　総資産"+M.money(total)+"　現金"+M.money(p.cash)+"　"+status);
     b.title = p.name+"の資産内訳　"+status;
-    b.append(V.sprite("actor",p.id,64,game.winner===p.id ? 2 : 0),node("b","name",p.id ? p.name : "あなた"),marks,
+    b.append(V.sprite("portrait",p.id,72,game.winner===p.id ? 2 : 0),node("b","name",p.id ? p.name : "あなた"),marks,
       balance("net","資産",total),balance("cash","現金",p.cash));
     return b;
   }
@@ -323,7 +413,7 @@
   function handoff() {
     const p = current(), box = el("handoff");
     box.className = "window team"+p.id;
-    box.replaceChildren(V.sprite("actor",p.id,80),node("strong","",turnName(p)));
+    box.replaceChildren(V.sprite("portrait",p.id,80),node("strong","",turnName(p)));
     box.hidden = false;
   }
 
@@ -331,7 +421,7 @@
     const phase = game.phase, done = phase==="finished";
     const p = done ? game.players[game.winner] : current();
     el("turn").className = "window team"+p.id;
-    el("turn-log").replaceChildren(V.sprite("actor",p.id,60,done ? 2 : 0));
+    el("turn-log").replaceChildren(V.sprite("portrait",p.id,72,done ? 2 : 0));
     el("turn-name").textContent = done ? p.name+"の優勝" : turnName(p);
     el("payment").hidden = !game.payment || done;
     el("handoff").hidden = true;
@@ -358,9 +448,11 @@
   function render() {
     const b = game.board;
     el("city").textContent = b.name;
-    el("goal").textContent = M.money(goals[b.id]);
+    el("rule-caption").textContent = survival ? "勝ち残り" : "目標";
+    const remaining = game.players.filter(p=>!p.outRank).length;
+    el("goal").textContent = survival ? (game.phase==="finished" ? "最後の1人" : "残り"+remaining+"人") : M.money(goals[b.id]);
     // Reuse the portraits and seals between steps until a visible value changes.
-    const key = [game.turn,game.winner,...game.players.map(p=>[p.cash,p.seals,M.total(game,p)].join("/"))].join("|");
+    const key = [game.turn,game.winner,...game.players.map(p=>[p.outRank,p.cash,p.seals,M.total(game,p)].join("/"))].join("|");
     if (walletKey !== key) {
       const ranks = M.ranking(game);
       el("players").replaceChildren(...game.players.map(p=>playerWindow(p,ranks.indexOf(p)+1)));
@@ -523,7 +615,7 @@
 
   function description(t) {
     return {
-      bank:"4つの紋章で給料を獲得。通過時に株を買えます。総資産が目標以上でここに戻ると優勝です。",
+      bank:"4つの紋章で給料を獲得。通過時に株を買えます。"+(game.board.survival ? "" : "総資産が目標以上でここに戻ると優勝です。"),
       seal:"通過すると紋章を獲得。止まるとチャンスカードも引けます。",
       chance:"チャンスカードを1枚引きます。",
       festival:"星の切符を1枚獲得。3枚持っている場合は代わりに140 Gを受け取ります。",
@@ -545,7 +637,7 @@
     } else {
       content.append(paragraph(description(t)));
     }
-    const visitors = game.players.filter(p=>p.pos===id).map(p=>p.name);
+    const visitors = game.players.filter(p=>!p.outRank && p.pos===id).map(p=>p.name);
     if (visitors.length) content.append(row("このマスにいる人",visitors.join("・")));
   }
 
@@ -560,6 +652,11 @@
   function assets(id) {
     const p = game.players[id], a = M.portfolio(game,p);
     open(p.name + "の資産");
+    if (p.outRank) {
+      content.append(row("破産・順位",p.outRank+"位"));
+      group(button("対局に戻る",dismiss));
+      return;
+    }
     content.append(row("順位・レベル",(M.ranking(game).indexOf(p)+1)+"位　Lv."+p.level));
     content.append(row("総資産",M.money(a.total)),row("現金",M.money(p.cash)),row("持ち店",M.money(a.stores)),row("持ち株",M.money(a.stocks)));
     content.append(row("取得した紋章",M.seals.filter((_,i)=>p.seals & (1<<i)).join("・") || "まだありません"),row("星の切符",p.tickets+"枚"));
@@ -855,11 +952,17 @@
     mini.setAttribute("aria-hidden","true");
     game.tray.forEach((slot,i)=>{
       const cell = node("span",slot.owner<0 ? "" : "team"+slot.owner);
-      if (c.move.line.includes(i)) cell.classList.toggle("lit",true);
+      const order = c.move.line.indexOf(i);
+      if (order>=0) {
+        cell.classList.add("lit");
+        cell.style.animationDelay = (320+order*85)+"ms";
+      }
       if (i===c.move.index) cell.textContent = "★";
       mini.append(cell);
     });
-    article.append(mini,node("h3","",c.title),node("strong","",c.effect));
+    const art=node("div","card-art");
+    art.append(panorama(game.turn,c.art),mini);
+    article.append(art,node("h3","",c.title),node("strong","",c.effect));
     if (c.outcome) article.append(node("div","bonus",c.outcome));
     content.append(article);
     const proceed = button(game.turn ? "スキップ" : c.market ? "株取引へ" : "OK",()=>{
@@ -877,20 +980,23 @@
     open("決算発表");
     const first = game.players[game.winner];
     const title = node("div","podium");
-    title.append(V.sprite("actor",first.id,88,2),node("b","",first.name+"の優勝！"));
+    title.append(panorama(first.id,null),node("b","",first.name+"の優勝！"));
     content.append(title,paragraph(game.message));
     M.ranking(game).forEach((p,i)=>{
-      content.append(row((i+1)+"位　"+p.name,M.money(M.total(game,p))));
+      content.append(row((i+1)+"位　"+p.name,p.outRank ? "破産" : M.money(M.total(game,p))));
     });
     group(button("ステージ選択",stages,"flat"),button("もう一度",()=>restart(game.board)));
   }
 
   function goalSettings() {
     const match = game, id = game.board.id, old = goals[id], ended = game.phase === "finished";
-    open("目標金額を設定");
-    content.append(row(game.board.name, M.money(old)),small(ended ?
-      "次にこのステージを遊ぶときの目標を設定します。" :
-      "全員共通の目標総資産です。今の対局と、このステージでの再戦に適用します。"));
+    let last = survival;
+    open("勝利条件を設定");
+    const modes = node("div","goal-modes");
+    const targetMode = button("目標金額",()=>{last=false;refresh();},"flat");
+    const lastMode = button("最後の1人まで",()=>{last=true;refresh();},"flat");
+    modes.append(targetMode,lastMode);
+    const amountPanel = node("div");
     const area = node("div","goal-input"), field = node("input");
     field.type = "text";
     field.inputMode = "numeric";
@@ -902,37 +1008,43 @@
       const title = presets.children.length===3 ? "標準に戻す" : M.money(value);
       presets.append(button(title,()=>{field.value=String(value);refresh();},"flat"));
     }
+    amountPanel.append(area,small("2,001～100,000 G（標準 100,000 G）"),presets);
     const info = node("div","preview");
     info.setAttribute("aria-live","polite");
     const submit = button("設定する",()=>{
-      const amount = read();
+      const amount = last ? old : read();
       if (game !== match || !M.validGoal(amount)) return;
-      if (amount === old) return dismiss();
-      if (!ended && !M.setGoal(game,amount)) return;
+      if (amount===old && last===survival) return dismiss();
+      if (!ended && !M.setGoal(game,amount,last)) return;
       goals[id] = amount;
+      survival = last;
       render();
       if (!ended && game.phase==="finished") {
         finalSound();
         results();
-      }
-      else dismiss();
+      } else dismiss();
     });
     function read() {
       const digits = field.value.normalize("NFKC").trim();
       return /^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(digits) ? Number(digits.replaceAll(",","")) : NaN;
     }
     function refresh() {
+      lastMode.setAttribute("aria-pressed",String(last));
+      targetMode.setAttribute("aria-pressed",String(!last));
+      amountPanel.hidden = last;
       const n = read();
-      submit.disabled = !M.validGoal(n);
+      submit.disabled = !last && !M.validGoal(n);
       field.setAttribute("aria-invalid",String(submit.disabled));
-      const wins = !ended && n!==old && current().pos===game.board.bank && M.total(game,current())>=n;
+      const wins = !last && !ended && (survival || n!==old) && current().pos===game.board.bank && M.total(game,current())>=n;
       submit.textContent = wins && !submit.disabled ? "変更して決算" : "設定する";
-      info.textContent = submit.disabled ? "2,001～100,000 の整数を入力してください。" :
-        wins ? "現在銀行にいる"+current().name+"が目標を満たすため、変更すると優勝が決まります。" :
-        "総資産 "+M.money(n)+" 以上で銀行に戻ると優勝です。";
+      info.textContent = last ? "破産した人から脱落し、最後に残った1人が優勝。金額・ラウンド制限なし。自分の脱落後は観戦できます。" :
+        submit.disabled ? "2,001～100,000 の整数を入力してください。" :
+        wins ? "銀行にいる"+current().name+"が目標を満たすため、変更すると優勝が決まります。" :
+        "総資産 "+M.money(n)+" 以上で銀行に戻ると優勝。誰かが破産すると決算します。";
     }
     field.addEventListener("input",refresh);
-    content.append(area,small("2,001～100,000 G（開始時は2,000 G）"),presets,info,small("設定はページを再読み込みすると初期値に戻ります。"));
+    content.append(modes,amountPanel,info,small((ended ? "次の対局から適用。" : "今の対局から適用。")+
+      "勝利条件は全ステージ共通、金額はステージ別です。再読み込みで標準に戻ります。"));
     group(button("キャンセル",dismiss,"flat"),submit);
     refresh();
   }
@@ -944,7 +1056,7 @@
       const selected = b.id===game.board.id;
       const entry = button("",()=>selected && game.phase!=="finished" ? dismiss() : confirmStart(b),"option");
       if (selected) entry.setAttribute("aria-current","true");
-      entry.append(V.thumbnail(b),node("strong","",pad(b.id+1)+" "+b.name),small("目標 "+M.money(goals[b.id])+" ／ "+b.districts.length+"地区"));
+      entry.append(V.thumbnail(b),node("strong","",pad(b.id+1)+" "+b.name),small(ruleName(b.id)+" ／ "+b.districts.length+"地区"));
       grid.append(entry);
     }
     content.append(grid);
@@ -953,15 +1065,16 @@
   function help() {
     open("星見商会の遊び方");
     const entries = [
-      ["勝つには","あなたは白猫のシロです。店と株と現金の合計を "+M.money(game.board.target)+" 以上にして、一番早く銀行へ戻ると優勝。誰かが破産したら残りの人の総資産で決算します。"],
+      ["勝つには",game.board.survival ? "破産した人から脱落。最後に残った1人が優勝です。目標金額やラウンドの上限はありません。自分が破産したら観戦できます。" :
+        "あなたは白猫のシロです。店と株と現金の合計を "+M.money(game.board.target)+" 以上にして、一番早く銀行へ戻ると優勝。誰かが破産したら残りの人の総資産で決算します。"],
       ["行き先を選ぶ","光るマスか「行き先」の一覧から選びます。一覧の「経由」は途中の紋章や銀行です。同じマスに着く道が複数あるときは、進みたい矢印の列を押します。直前のマスには戻れません。"],
-      ["盤面を拡大する","＋で拡大すると駒を追って地図が動きます。ドラッグや右上の小地図で表示位置を変えられます。小地図の白枠は表示範囲、黄枠は行き先です。"],
+      ["盤面を拡大する","右上の虫眼鏡で拡大すると駒を追って地図が動きます。ドラッグや右上の小地図で表示位置を変えられます。小地図の白枠は表示範囲、黄枠は行き先です。"],
       ["星の切符","出目のあとに「−1」「＋1」を押して歩数を調整できます。もう一度押すと元の出目に戻ります。行き先決定時に1枚消費。給料や星祭りで入手し、3枚まで持てます。"],
       ["4つの紋章","太陽・月・葉・雪を通り、銀行へ戻ると給料を受け取ってレベルアップ。基本給680 Gにレベル×110 Gと持ち店の価値の1割が加わります。そろうまで紋章を持ち越せます。"],
-      ["目標金額","左上の目標を押すとステージ別に変更できます。手番の人が銀行で変更後の目標に達している場合はその場で優勝です。"],
+      ["勝利条件","左上の★で勝利条件を切り替えられます。目標金額はステージ別です。手番の人が銀行で変更後の目標に達している場合はその場で優勝です。破産した人は復帰しません。"],
       ["チャンスカード","紋章かチャンスのマスに止まると、4人で共有する64枚から1枚を引きます。CPUの結果は3秒で自動的に閉じます。手番の顔を押すと対局の記録で確認できます。"],
       ["連続ボーナス","自分の色を縦・横・斜めにそろえると賞金が出ます。今回置いたマスを含む最長の1列が対象です。2連から8連の順に "+M.awards.slice(2).map(M.fmt).join("、")+" G。！は相手の3連以上を阻止できる場所です。64枚を開くと次回は新しい盤になります。"],
-      ["店と買い物料","空き店には価格、色つきの値札には買い物料が出ます。＋で拡大すると、空き店の下段に購入後の買い物料も表示されます。同じ地区に店を集めると買い物料と増資の上限が上がります。相手の店は支払い後に価値の5倍で買い取れます。"],
+      ["店と買い物料","空き店には価格、色つきの値札には買い物料が出ます。拡大すると、空き店の下段に購入後の買い物料も表示されます。同じ地区に店を集めると買い物料と増資の上限が上がります。相手の店は支払い後に価値の5倍で買い取れます。"],
       ["先に株を買ってから増資","出発前・銀行通過時・取引所に止まったときに、1地区を選んで最大99株買えます。自分の店に止まると、離れた場所を含む好きな持ち店1軒に増資できます。地区の増資が合計32 G増えるごとに1株あたり1 G値上がりします。"],
       ["増資先の選び方","黄色い番号札の店を直接押すか、一覧で店を選びます。一覧の番号は地図と共通です。金額の入力中も選択した店が黄色く表示されます。"],
       ["株価の変動","株価が上がった地区の店には緑の▲、下がった地区には赤の▼が付きます。株取引の「履歴を見る」で変動した地区・金額・理由を確認できます。"],
@@ -1044,20 +1157,40 @@
     group(button("メニューへ",menu,"flat"),button("対局に戻る",dismiss));
   }
 
+  function syncMotion() {
+    reduced = quiet || motionPreference.matches;
+    document.documentElement.classList.toggle("quiet",reduced);
+    if (reduced) endIllustration();
+    V.activity(game,reduced,modal.open || document.hidden);
+    if (game.phase==="rolling" || game.phase==="revealed") {
+      dice();
+      if (!modal.open) schedule();
+    }
+    if (modal.open && content.querySelector(".motion-option")) menu();
+  }
+  motionPreference.addEventListener?.("change",syncMotion);
+
   function menu() {
     open("星見商会　ラウンド "+game.round);
     const list = node("div","options");
+    const motion = option("演出を控えめに",motionPreference.matches ? "端末の設定に合わせています" : quiet ? "オン" : "オフ",()=>{
+      quiet=!quiet;
+      syncMotion();
+      content.querySelector(".motion-option")?.focus({preventScroll:true});
+    });
+    motion.classList.add("motion-option");
+    motion.disabled = motionPreference.matches;
+    motion.setAttribute("aria-pressed",String(reduced));
     list.append(option("遊び方","",help),option("お店と施設","",()=>shops()),option("ステージ選択",game.board.name,stages),
-      option("目標金額を設定",M.money(goals[game.board.id]),goalSettings),
+      option("勝利条件を設定",ruleName(game.board.id),goalSettings),
       option("効果音の設定",Sound.unavailable ? "利用できません" : Sound.enabled ? "オン　音量 "+Sound.volume+"%" : "オフ",soundSettings),
-      option("対局の記録","",journal),option("最初から遊ぶ","",()=>confirmStart(game.board)));
+      motion,option("対局の記録","",journal),option("最初から遊ぶ","",()=>confirmStart(game.board)));
     content.append(list);
     group(button("対局に戻る",dismiss));
   }
 
   function setZoom(on) {
     el("zoom").setAttribute("aria-pressed",String(on));
-    el("zoom").textContent = on ? "−" : "＋";
     el("zoom").title = on ? "全体を表示" : "盤面を拡大";
     el("zoom").setAttribute("aria-label",el("zoom").title);
   }
@@ -1113,7 +1246,10 @@
     }
   };
   document.addEventListener("visibilitychange",()=>{
-    if (document.hidden) Sound.stop();
+    if (document.hidden) {
+      endIllustration();
+      Sound.stop();
+    }
     schedule();
   });
   V.attach(()=>game,id=>{
