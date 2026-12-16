@@ -104,11 +104,11 @@
 
   // Choose one cue per action, prioritizing the result over a routine movement.
   function actionSound(before, cash, seals, level) {
+    if (game.phase === "finished") return finalSound();
     if (!Sound.enabled) return;
     const p = current(), phase = game.phase, t = here();
     const fast = game.turn !== 0 && speed>1;
     const cue = (name, pitch = 1)=>Sound.play(name,pitch,fast ? .68 : .9);
-    if (phase === "finished") return finalSound();
     if (before === "done") return cue(game.turn ? "rival" : "home");
     if (phase === "rolling") {
       if (!reduced) cue("roll");
@@ -139,6 +139,7 @@
   }
 
   function finalSound() {
+    Sound.setStage(null);
     Sound.play(game.winner===0 ? "win" : "finish");
   }
 
@@ -212,6 +213,7 @@
     V.stopMotion();
     modal.close();
     game = M.start({...board,target:goals[board.id],survival});
+    Sound.setStage(board.id);
     setZoom(V.layout(game, true));
     V.activity(game,reduced,document.hidden);
     render();
@@ -1109,14 +1111,14 @@
   }
   let refreshSoundSettings = null;
   function soundSettings() {
-    open("効果音の設定");
+    open("サウンド設定");
     const controls = node("div","sound-controls");
     const toggle = button("",toggleSound,"secondary");
-    toggle.setAttribute("aria-label","効果音");
+    toggle.setAttribute("aria-label","すべての音");
     const level = node("strong");
     const slider = node("input");
     slider.type = "range";
-    slider.min = "1";
+    slider.min = "0";
     slider.max = "100";
     slider.step = "1";
     slider.setAttribute("aria-label","効果音の音量");
@@ -1124,7 +1126,15 @@
       Sound.setVolume(Number(slider.value));
       refreshSoundSettings?.();
     });
-    controls.append(toggle,level,slider);
+    const music = slider.cloneNode();
+    music.min = "0";
+    music.setAttribute("aria-label","BGMの音量");
+    const musicLevel = node("strong");
+    music.addEventListener("input",()=>{
+      Sound.setMusicVolume(Number(music.value));
+      refreshSoundSettings?.();
+    });
+    controls.append(toggle,level,slider,node("strong","","BGM"),musicLevel,music);
     const hint = small("");
     hint.setAttribute("role","status");
     const grid = node("div","sound-samples");
@@ -1142,18 +1152,23 @@
     }
     refreshSoundSettings = ()=>{
       const on = Sound.enabled && !Sound.unavailable;
-      toggle.textContent = on ? "効果音 オン" : "効果音 オフ";
+      toggle.textContent = on ? "音 オン" : "音 オフ";
+      music.disabled = Sound.unavailable;
+      music.value = String(Sound.musicVolume);
+      musicLevel.textContent = Sound.musicVolume ? Sound.musicVolume+"%" : "オフ";
       toggle.setAttribute("aria-pressed",String(on));
       toggle.disabled = slider.disabled = Sound.unavailable;
       slider.value = String(Sound.volume);
       slider.setAttribute("aria-valuetext",Sound.volume+"%");
-      level.textContent = "音量 "+Sound.volume+"%";
+      level.textContent = "効果音 "+Sound.volume+"%";
       hint.textContent = Sound.unavailable ? "この環境では効果音を利用できません。" :
-        on ? "聞きたい場面を選んでください。" : "効果音をオンにすると試聴できます。";
-      for (const sample of grid.children) sample.disabled = !on;
+        !on ? "音をオンにすると試聴できます。" :
+        !Sound.volume ? "効果音の音量を上げると試聴できます。" : "聞きたい場面を選んでください。";
+      for (const sample of grid.children) sample.disabled = !on || !Sound.volume;
     };
     refreshSoundSettings();
-    content.append(controls,node("h3","","試聴"),hint,grid);
+    content.append(controls,node("h3","","試聴"),hint,grid,
+      node("p","","音源の取り出し・ゲーム外での利用は禁止です。利用条件を守ってお楽しみください。"));
     group(button("メニューへ",menu,"flat"),button("対局に戻る",dismiss));
   }
 
@@ -1183,7 +1198,7 @@
     motion.setAttribute("aria-pressed",String(reduced));
     list.append(option("遊び方","",help),option("お店と施設","",()=>shops()),option("ステージ選択",game.board.name,stages),
       option("勝利条件を設定",ruleName(game.board.id),goalSettings),
-      option("効果音の設定",Sound.unavailable ? "利用できません" : Sound.enabled ? "オン　音量 "+Sound.volume+"%" : "オフ",soundSettings),
+      option("サウンド設定",Sound.unavailable ? "利用できません" : Sound.enabled ? "BGM "+Sound.musicVolume+"%　効果音 "+Sound.volume+"%" : "オフ",soundSettings),
       motion,option("対局の記録","",journal),option("最初から遊ぶ","",()=>confirmStart(game.board)));
     content.append(list);
     group(button("対局に戻る",dismiss));
@@ -1199,7 +1214,7 @@
     el("sound").setAttribute("aria-pressed",String(Sound.enabled));
     el("sound").disabled = Sound.unavailable;
     el("sound").title = Sound.unavailable ? "この環境では効果音を利用できません" :
-      Sound.enabled ? "効果音をオフにする" : "効果音をオンにする";
+      Sound.enabled ? "音をオフにする" : "音をオンにする";
     refreshSoundSettings?.();
   }
   function toggleSound() {
@@ -1227,6 +1242,7 @@
   el("property").onclick = ()=>shops();
   el("zoom").onclick = ()=>setZoom(V.zoom(game));
   Sound.onError = syncSound;
+  el("score").addEventListener("load",Sound.syncMusic);
   el("sound").onclick = toggleSound;
   el("pace").onclick = ()=>{
     speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
@@ -1246,6 +1262,7 @@
     }
   };
   document.addEventListener("visibilitychange",()=>{
+    Sound.syncMusic();
     if (document.hidden) {
       endIllustration();
       Sound.stop();

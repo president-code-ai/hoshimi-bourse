@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' data: file:; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' data: file:; media-src blob:; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#203257">
   <title>星見商会</title>
   <link rel="stylesheet" href="screen.css">
@@ -34,7 +34,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M6.5 10h7"/><path class="plus" d="M10 6.5v7"/></svg>
     </button>
     <button id="pace" class="tool" aria-label="CPUの速さ" title="CPUの速さ">1×</button>
-    <button id="sound" class="tool" aria-label="効果音" aria-pressed="false" title="効果音">
+    <button id="sound" class="tool" aria-label="すべての音" aria-pressed="false" title="音をオンにする">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="mute" d="m17 10 5 5m0-5-5 5"/></svg>
     </button>
     <button id="full" class="tool" aria-label="全画面" title="全画面">
@@ -77,6 +77,7 @@
 <script src="effects.js"></script>
 <script src="view.js"></script>
 <script src="audio.js"></script>
+<script async id="score" src="sounds/score.js"></script>
 <script src="play.js"></script>
 </body>
 </html>

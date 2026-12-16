@@ -6,6 +6,77 @@ const Sound = (() => {
   const clips = new Map(), playing = new Set();
   let context, master, enabled = false, unavailable = false, volume = 65, request = 0;
   let welcome = false;
+  const tracks = ["picnic","cafe","walk","park","stars"];
+  const accents = new Set(["complete","card","combo","invest"]);
+  const samples = new Map();
+  let music, track = "picnic", musicVolume = 32;
+
+  function media(name, loop) {
+    if (typeof GameScore === "undefined") throw new Error("Audio data pending");
+    const player = new Audio();
+    player.loop = loop;
+    let gain;
+    // Local file URLs can become silent when routed through a cross-origin media node.
+    if (location.protocol !== "file:" && context.createMediaElementSource) {
+      gain = context.createGain();
+      gain.gain.value = 0;
+      gain.connect(loop ? context.destination : master);
+      context.createMediaElementSource(player).connect(gain);
+    }
+    const data = atob(GameScore[name]);
+    const bytes = new Uint8Array(data.length);
+    for (let i=0;i<data.length;i++) bytes[data.length-1-i] = data.charCodeAt(i);
+    player.src = URL.createObjectURL(new Blob([bytes],{type:"audio/mpeg"}));
+    return {player, gain, name};
+  }
+
+  function levelOf(clip, value) {
+    if (clip.gain) clip.gain.gain.setTargetAtTime(value,context.currentTime,.025);
+    else clip.player.volume = value;
+  }
+
+  function syncMusic() {
+    try {
+      if (music && music.name !== track) {
+        music.player.pause();
+        URL.revokeObjectURL(music.player.src);
+        music.player.removeAttribute("src");
+        music.player.load();
+        music.gain?.disconnect();
+        music = null;
+      }
+      if (!track || !enabled || !musicVolume || document.hidden) {
+        music?.player.pause();
+        return;
+      }
+      music ??= media(track,true);
+      levelOf(music,.55*musicVolume/100);
+      if (music.player.paused) music.player.play()?.catch(()=>{});
+    } catch { /* Music is optional on devices without media playback. */ }
+  }
+
+  function setStage(id) {
+    track = id === null ? null : tracks[id % tracks.length];
+    syncMusic();
+  }
+
+  function setMusicVolume(percent) {
+    if (!Number.isInteger(percent) || percent<0 || percent>100) return;
+    musicVolume = percent;
+    syncMusic();
+  }
+
+  function accent(name, level) {
+    if (!accents.has(name)) return;
+    try {
+      if (!samples.has(name)) samples.set(name,media(name,false));
+      const clip = samples.get(name);
+      for (const other of samples.values()) other.player.pause();
+      clip.player.currentTime = 0;
+      levelOf(clip,.36*level*(clip.gain ? 1 : (volume/100)**1.35));
+      clip.player.play()?.catch(()=>{});
+    } catch { /* The synthesized cue still plays. */ }
+  }
 
   // Each cue is rendered once, including its percussion and short stereo reflections.
   function render(name) {
@@ -203,15 +274,17 @@ const Sound = (() => {
 
   function stop() {
     welcome = false;
+    for (const clip of samples.values()) clip.player.pause();
     for (const voice of playing) fade(voice);
   }
 
   function play(name, pitch = 1, level = 1) {
-    if (!enabled || document.hidden || context?.state !== "running") return;
+    if (!enabled || !volume || document.hidden || context?.state !== "running") return;
     let voice;
     try {
       if (name==="face") for (const v of playing) if (v.name==="roll") fade(v);
       if (name==="win" || name==="finish") stop();
+      accent(name,level);
       const buffer = clips.get(name) ?? render(name);
       if (!buffer) return;
       clips.set(name,buffer);
@@ -234,14 +307,19 @@ const Sound = (() => {
       // A sound device failure must not interrupt the match.
       if (voice) release(voice);
       enabled = false;
+      syncMusic();
       stop();
       Sound.onError?.();
     }
   }
 
   function setVolume(percent) {
-    if (!Number.isInteger(percent) || percent<1 || percent>100) return;
+    if (!Number.isInteger(percent) || percent<0 || percent>100) return;
     volume = percent;
+    if (!volume) stop();
+    for (const clip of samples.values()) {
+      if (!clip.gain) clip.player.volume = .36*(volume/100)**1.35;
+    }
     if (master) master.gain.setTargetAtTime((volume/100)**1.35,context.currentTime,.012);
   }
 
@@ -249,7 +327,7 @@ const Sound = (() => {
     if (unavailable) return;
     const token = ++request;
     enabled = welcome = on;
-    if (!on) { stop(); return; }
+    if (!on) { stop(); syncMusic(); return; }
     try {
       if (!context) {
         context = new AudioContext();
@@ -265,13 +343,16 @@ const Sound = (() => {
         limiter.connect(context.destination);
         master = output;
       }
+      syncMusic();
       if (context.state !== "running") await context.resume();
       if (token !== request) return;
       enabled = context.state === "running";
+      if (!enabled) syncMusic();
       if (enabled && welcome) play("home");
     } catch {
       if (token === request) {
         enabled = false;
+        syncMusic();
         unavailable = !master;
       }
     }
@@ -281,6 +362,7 @@ const Sound = (() => {
     stop();
     play(name);
   }
-  return { play, stop, preview, setVolume, setEnabled,
+  return { play, stop, preview, setVolume, setEnabled, setStage, syncMusic, setMusicVolume,
+    get musicVolume(){return musicVolume;},
     get volume(){return volume;}, get enabled(){return enabled;}, get unavailable(){return unavailable;} };
 })();
