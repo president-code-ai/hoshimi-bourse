@@ -280,6 +280,7 @@
     else if (game.phase === "walking") V.center(game,stepTime);
     signalAction(before,level,sealsBefore,added);
     actionSound(before,cash,sealsBefore,level);
+    if (game.renewed) Sound.setStage(game.board.id,game.renewal);
     render();
     highlightChanges(accounts);
     if (before === "done" && game.phase === "ready") handoff();
@@ -356,7 +357,7 @@
         later(()=>M.routes(game),1050);
         break;
       case "walking": later(()=>M.step(game), travelReport ? 1450 : reduced ? 65 : 202); break;
-      case "done": later(()=>M.advance(game),game.payment ? 2200 : game.turn ? 1650 : 1500); break;
+      case "done": later(()=>M.advance(game),game.renewed ? 3200*delay : game.payment ? 2200 : game.turn ? 1650 : 1500); break;
       case "receipt": break;
       default:
         if (game.turn !== 0) {
@@ -449,6 +450,8 @@
   let walletKey = "";
   function render() {
     const b = game.board;
+    el("game").dataset.renewal = String(game.renewal);
+    el("game").classList.toggle("opening-night",game.renewed);
     el("city").textContent = b.name;
     el("rule-caption").textContent = survival ? "勝ち残り" : "目標";
     const remaining = game.players.filter(p=>!p.outRank).length;
@@ -668,6 +671,14 @@
     group(button("持ち店を見る",()=>shops(id),"flat"));
   }
 
+  function developmentInfo() {
+    if (game.renewal === M.renewalLimit)
+      return M.renewalNames[game.renewal]+"　増資上限"+M.renewalFactor(game.renewal)+"倍（最終）";
+    const {vacant,percent} = M.development(game);
+    const stage = M.renewalNames[game.renewal+1]+"へ";
+    return stage+"　空き店 "+vacant+"　増資率 "+percent+"% / 95%";
+  }
+
   function shops(id = -1) {
     open(id < 0 ? "お店と施設" : game.players[id].name+"の持ち店");
     const list = node("div","options");
@@ -869,7 +880,7 @@
     const selected = canExpand(preferred) ? preferred : owned.find(canExpand);
     const {panel,highlight} = investmentPanel(owned,selected,true);
     const list = node("div","options invest-list");
-    panel.append(paragraph("地図の番号か店名を選択　現金 "+M.money(human().cash)),list);
+    panel.append(paragraph(developmentInfo()),paragraph("現金 "+M.money(human().cash)),list);
     owned.forEach((t,i)=>{
       const d = game.districts[t.district], cap = M.expansionLimit(game,t);
       const entry = option(d.name+"・"+t.name+(t===here() ? "（現在地）" : ""),
@@ -1067,6 +1078,7 @@
   function help() {
     open("星見商会の遊び方");
     const entries = [
+      ["都市再開発","空き店ゼロで街全体の増資率が95%以上になるたび、増資上限が通常の1.5倍、2倍、2.5倍、最大3倍へと上がります。給料は最初の再開発時の金額で各自固定。進み具合はメニューで確認できます。"],
       ["勝つには",game.board.survival ? "破産した人から脱落。最後に残った1人が優勝です。目標金額やラウンドの上限はありません。自分が破産したら観戦できます。" :
         "あなたは白猫のシロです。店と株と現金の合計を "+M.money(game.board.target)+" 以上にして、一番早く銀行へ戻ると優勝。誰かが破産したら残りの人の総資産で決算します。"],
       ["行き先を選ぶ","光るマスか「行き先」の一覧から選びます。一覧の「経由」は途中の紋章や銀行です。同じマスに着く道が複数あるときは、進みたい矢印の列を押します。直前のマスには戻れません。"],
@@ -1196,7 +1208,7 @@
     motion.classList.add("motion-option");
     motion.disabled = motionPreference.matches;
     motion.setAttribute("aria-pressed",String(reduced));
-    list.append(option("遊び方","",help),option("お店と施設","",()=>shops()),option("ステージ選択",game.board.name,stages),
+    list.append(option("遊び方","",help),option("お店と施設",developmentInfo(),()=>shops()),option("ステージ選択",game.board.name,stages),
       option("勝利条件を設定",ruleName(game.board.id),goalSettings),
       option("サウンド設定",Sound.unavailable ? "利用できません" : Sound.enabled ? "BGM "+Sound.musicVolume+"%　効果音 "+Sound.volume+"%" : "オフ",soundSettings),
       motion,option("対局の記録","",journal),option("最初から遊ぶ","",()=>confirmStart(game.board)));

@@ -36,6 +36,7 @@ const Hoshimi = (() => {
       board, players, lots, districts, turn: 0, round: 1, phase: "ready", face: 0,
       options: [], path: [], sold: false, opening: true, winner: null, card: null,
       payment: null, tray: cardTray(random), random, priceHistory: [],
+      renewal: 0, renewed: false, fixedPay: null,
       message: "出発前に株を買えます",
       history: [board.name + "で開幕。" + (board.survival ? "最後の1人まで対戦。" : "目標は "+money(board.target)+"。")]
     };
@@ -85,12 +86,43 @@ const Hoshimi = (() => {
     });
   }
 
-  function expansionLimit(g, t) {
+  const renewalNames = Object.freeze(["通常","再開発Ⅰ","再開発Ⅱ","再開発Ⅲ","再開発Ⅳ"]);
+  const renewalLimit = renewalNames.length - 1;
+  const renewalFactor = stage => 1 + stage / 2;
+
+  function capacity(g, t) {
     if (t.owner < 0) return 0;
     const district = g.districts[t.district];
     const count = owned(district, t.owner);
     const multiplier = count === district.shops.length ? 6 : [0, .75, 1.75, 3, 4.5][count];
-    return Math.max(0, Math.floor(t.base * multiplier) - t.added);
+    return Math.floor(t.base * multiplier * renewalFactor(g.renewal));
+  }
+
+  function expansionLimit(g, t) {
+    return Math.max(0, capacity(g,t) - t.added);
+  }
+
+  function development(g) {
+    let vacant = 0, invested = 0, limit = 0;
+    for (const d of g.districts) for (const t of d.shops) {
+      if (t.owner < 0) { vacant++; continue; }
+      const cap = capacity(g,t);
+      // A takeover can leave a shop above its new owner's limit.
+      invested += Math.min(t.added,cap);
+      limit += cap;
+    }
+    return {vacant, percent:limit ? Math.floor(100*invested/limit) : 0};
+  }
+
+  function checkDevelopment(g) {
+    if (g.renewal >= renewalLimit) return;
+    const {vacant,percent} = development(g);
+    if (vacant || percent < 95) return;
+    if (!g.fixedPay) g.fixedPay = g.players.map(p=>payDay(g,p));
+    g.renewal++;
+    g.renewed = true;
+    announce(g, renewalNames[g.renewal]+"　増資上限"+renewalFactor(g.renewal)+"倍"+
+      (g.renewal===1 ? "・給料固定" : g.renewal===renewalLimit ? "（最終）" : ""));
   }
 
   function fee(g, t, extra = 0, owner = t.owner) {
@@ -290,6 +322,7 @@ const Hoshimi = (() => {
     const sold = sales.map(s => g.districts[s.id].name + " " + s.count + "株（" + money(s.value) + "）");
     announce(g, (sales.length ? "株を " + money(sales.reduce((sum,s)=>sum+s.value,0)) + " 換金。" : "") + bought,
       (sales.length ? sold.join("・") + "を売却。" : "") + bought);
+    checkDevelopment(g);
     return true;
   }
 
@@ -303,6 +336,7 @@ const Hoshimi = (() => {
     g.phase = "done";
     recordPrices(g,previous,"増資");
     announce(g, d.name + "・" + t.name + "に " + money(amount) + " 増資。株価 " + previous[d.id] + " → " + money(quote(d)) + "。");
+    checkDevelopment(g);
     return true;
   }
 
@@ -369,8 +403,8 @@ const Hoshimi = (() => {
       bill + d.name + "の配当 " + (payouts.join("、") || "なし") + "。");
   }
 
-  function payDay(g) {
-    const p = active(g);
+  function payDay(g, p = active(g)) {
+    if (g.fixedPay) return g.fixedPay[p.id];
     return 680 + 110 * p.level + Math.floor(portfolio(g, p).stores / 10);
   }
 
@@ -536,6 +570,7 @@ const Hoshimi = (() => {
     } while (active(g).outRank);
     g.face = 0;
     g.steps = 0;
+    g.renewed = false;
     g.phase = "ready";
     g.sold = false;
     g.opening = g.round === 1;
@@ -549,6 +584,7 @@ const Hoshimi = (() => {
 
   return { start, names, seals, active, countMarks, money, fmt, property, owned, quote, fee,
     validGoal, setGoal, reachedTarget, cardSide, awards, cardMove,
-    portfolio, total, ranking, expansionLimit, roll, reveal, routings, routes, depart, step,
+    renewalNames, renewalLimit, renewalFactor,
+    portfolio, total, ranking, expansionLimit, development, roll, reveal, routings, routes, depart, step,
     canBuy, canSell, order, purchasePlan, acquire, invest, pass, draw, acknowledge, advance, payDay };
 })();

@@ -251,7 +251,11 @@ const CityView = (() => {
         box(left+size*.064,top+thin*1.5,size*.872,size*.19,colors[t.district]);
         label(g.districts[t.district].name, x, top + size * .137, size * .18, ink, size * .85);
       }
-      const variant = t.added >= 500 ? 3 : t.added >= 200 ? 2 : t.added > 0 ? 1 : 0;
+      const variant = occupied && g.renewal ? 3+g.renewal :
+        t.added >= 500 ? 3 : t.added >= 200 ? 2 : t.added > 0 ? 1 : 0;
+      if (g.renewed && occupied && Hoshimi.expansionLimit(g,t)>0) {
+        frame(x,y,size-thin*2,"#fff48f",thin*2);
+      }
       if (detailed && !occupied) {
         Sprites.icon(ctx,"shop",x,y-size*.136,size*.30,variant,t.district);
         box(left+size*.062,y+size*.015,size*.876,size*.25,"#fffbed");

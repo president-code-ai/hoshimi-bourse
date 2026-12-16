@@ -180,6 +180,31 @@ const Sprites = (() => {
   function storefront(level, district) {
     return sprite(24, (box, stamp) => {
       const [building,dark,light]=facades[district];
+      if (level>=4) {
+        const night = level>=5, glass = ["#237294","#343176","#0d5761","#442155"][level-4];
+        for (const [x,w,top] of [[2,6,9],[16,6,6],[7,10,night?3:5]]) {
+          box(x,top,w,22-top,dark);
+          box(x+1,top+1,w-2,20-top,glass);
+          box(x,top,w,1,night ? gold : light);
+          for (let y=top+2;y<19;y+=3) for (let u=x+1;u<x+w-1;u+=3)
+            box(u,y,2,2,night ? ((u+y)%4 ? gold : sky) : shine);
+        }
+        box(9,night?2:4,6,2,night ? gold : building);
+        box(11,night?0:2,2,3,cream);
+        if (level>=6) {
+          const edge = level===6 ? "#72fff4" : gold;
+          for (const x of [3,18]) {
+            box(x,5,3,13,glass); box(x,4,3,1,edge); box(x+1,6,1,11,edge);
+          }
+          box(6,11,12,1,edge);
+          if (level===7) {
+            box(7,1,2,6,gold); box(15,1,2,6,gold); box(8,4,8,2,gold);
+            box(10,2,4,3,shine); box(11,1,2,5,cream);
+          }
+        }
+        box(5,18,14,2,building); box(10,19,4,3,gold);
+        return;
+      }
       if (level >= 2) {
         box(5, 5, 14, 12, dark);
         box(6, 5, 12, 11, building);
@@ -330,7 +355,7 @@ const Sprites = (() => {
   }));
 
   const actors = outfits.map((_, id) => [0, 1, 2].map(pose => merchant(id, pose)));
-  const shops = facades.map((_, d) => [0,1,2,3].map(level => storefront(level,d)));
+  const shops = facades.map((_, d) => [0,1,2,3,4,5,6,7].map(level => storefront(level,d)));
   const facilities = {bank:sprite(24, bank), exchange:sprite(24, exchange),
     chance:sprite(24, chance), festival:sprite(24, festival)};
 

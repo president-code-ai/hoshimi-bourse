@@ -35,8 +35,44 @@ const Sound = (() => {
     else clip.player.volume = value;
   }
 
+  // A 16-bar city theme. The second skyline adds a faster, higher countermelody.
+  let skyline;
+  function cityTheme(stage) {
+    const beat = 60/[0,114,132,136,140][stage], rate = 22050;
+    const buffer = context.createBuffer(1,Math.round(64*beat*rate),rate);
+    const out = buffer.getChannelData(0);
+    function note(at, midi, beats, level) {
+      const start = Math.round(at*beat*rate), length = Math.round(beats*beat*rate);
+      const step = 2*Math.PI*hz(midi)/rate;
+      for (let i=0;i<length;i++) {
+        const a = i*step, env = Math.min(1,i/120)*(1-i/length)**2;
+        out[(start+i)%out.length] += level*env*(Math.sin(a)+.24*Math.sin(2*a));
+      }
+    }
+    const chords = [[48,64,67,71],[45,60,64,67],[41,60,64,69],[43,59,62,69],
+                    [40,59,62,67],[45,60,64,71],[38,60,65,69],[43,59,65,69]];
+    for (let bar=0;bar<16;bar++) {
+      const c = chords[bar%8], t = 4*bar;
+      for (const offset of [0,1.5,2.5]) note(t+offset,c[0]+(offset===1.5?7:0),1.25,.38);
+      for (const offset of [.5,2,3.5]) for (const n of c.slice(1)) note(t+offset,n,.68,.10);
+      const melody = bar%2 ? [3,2,1,2] : [1,2,3,2];
+      melody.forEach((v,i)=>note(t+[0,.75,1.5,3][i],c[v]+(bar>=8?12:0),1.2,.19));
+      if (stage>=2) for (let i=0;i<4;i++) note(t+i+.5,c[1+i%3]+12,.42,.085);
+      if (stage>=3) for (const off of [.75,2.75]) note(t+off,c[0]+12,.44,.13);
+      if (stage===4 && bar%2) [1,2,3].forEach((v,i)=>note(t+3+i*.25,c[v]+12,.5,.11));
+    }
+    return buffer;
+  }
+
   function syncMusic() {
     try {
+      const city = typeof track === "number";
+      const playingMusic = enabled && musicVolume && !document.hidden;
+      if (skyline && (!playingMusic || skyline.name!==track)) {
+        skyline.source.stop();
+        skyline.gain.disconnect();
+        skyline = null;
+      }
       if (music && music.name !== track) {
         music.player.pause();
         URL.revokeObjectURL(music.player.src);
@@ -45,8 +81,22 @@ const Sound = (() => {
         music.gain?.disconnect();
         music = null;
       }
-      if (!track || !enabled || !musicVolume || document.hidden) {
+      if (!track || !playingMusic) {
         music?.player.pause();
+        return;
+      }
+      if (city) {
+        if (!skyline) {
+          const source = context.createBufferSource(), gain = context.createGain();
+          source.buffer = cityTheme(track);
+          source.loop = true;
+          gain.gain.value = 0;
+          source.connect(gain);
+          gain.connect(context.destination);
+          source.start();
+          skyline = {source,gain,name:track};
+        }
+        levelOf(skyline,.55*musicVolume/100);
         return;
       }
       music ??= media(track,true);
@@ -55,8 +105,8 @@ const Sound = (() => {
     } catch { /* Music is optional on devices without media playback. */ }
   }
 
-  function setStage(id) {
-    track = id === null ? null : tracks[id % tracks.length];
+  function setStage(id, renewal=0) {
+    track = id === null ? null : renewal || tracks[id % tracks.length];
     syncMusic();
   }
 

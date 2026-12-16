@@ -28,6 +28,15 @@ canvas { display: block; image-rendering: pixelated }
 #game, #world { width: 100%; height: 100vh; height: 100dvh }
 #game { position: relative; isolation: isolate; overflow: hidden; user-select: none }
 #harbor { position: absolute; left: 0; top: 0; pointer-events: none }
+#game[data-renewal="1"] #harbor { filter: saturate(1.2) sepia(.24) }
+#game[data-renewal="2"] #harbor { filter: brightness(.56) hue-rotate(32deg) saturate(1.4) }
+#game[data-renewal="3"] #harbor { filter: brightness(.64) hue-rotate(-27deg) saturate(1.55) }
+#game[data-renewal="4"] #harbor { filter: brightness(.65) hue-rotate(79deg) saturate(1.6) }
+html:not(.quiet) .opening-night #world { animation: city-light 1.6s ease-out }
+@keyframes city-light {
+  22% { filter: brightness(1.16) drop-shadow(0 0 12px #ffe584) }
+  100% { filter: none }
+}
 #world { position: absolute; inset: 0; touch-action: none }
 #world.dragging { cursor: grabbing }
 #playfield { position: absolute; inset: 62px var(--gap) calc(var(--dock) + var(--gap) + 4px) calc(var(--rail) + var(--gap) + 6px); pointer-events: none }
