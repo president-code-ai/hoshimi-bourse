@@ -42,7 +42,31 @@ const Effects = (() => {
     c.fillStyle=color;
     c.fill();
   }
-  function finish(c,n,shade) {
+  function finish(c,n,shade,jewel) {
+    if(jewel) {
+      const gold=Atelier.linear(c,-.65,-1,.5,1,"#fffad2","#ffc249","#ae6023","#ffdf82","#f39326");
+      enamel(c,1,.235,gold);
+      enamel(c,.93,.195,"#814022");
+      enamel(c,.905,.18,Atelier.linear(c,-.42,-1,.32,1,"#cafffd","#0879ac","#204477","#131f54"));
+      enamel(c,.855,.152,Atelier.linear(c,-.85,-.9,.4,.88,"#55dff5","#0875ae","#164381","#161e45"));
+      for(const s of [-1,1])for(const f of [-1,1]) {
+        star(c,s*.776,f*.776,.056,"#ffed99");
+      }
+      for (const pos of Sprites.pips[n-1]) {
+        const x=(pos%3-1)*.53,y=(Math.floor(pos/3)-1)*.53,r=n===1 ? .34 : .175;
+        oval(c,x,y+.016,r+.031,r+.032,"#112046");
+        oval(c,x,y,r+.012,r+.012,gold);
+        const stone=Atelier.radial(c,x-r*.28,y-r*.32,r*1.41,...(n===1 ?
+          ["#fff9ef","#ff7969","#ef164b","#84042e"] : ["#ffffff","#fffddf","#ffed93","#ffb033"]));
+        oval(c,x,y,r*.87,r*.87,stone);
+        oval(c,x-r*.24,y-r*.37,r*.29,r*.17,"#ffffffde");
+      }
+      if(shade>.003) {
+        c.globalAlpha=shade;
+        enamel(c,1,.23,"#091331");
+      }
+      return;
+    }
     enamel(c,1,.235,"#bc8244");
     enamel(c,.977,.214,"#ffdd8c");
     enamel(c,.931,.194,"#f5ae52");
@@ -66,7 +90,7 @@ const Effects = (() => {
     }
   }
 
-  function die(canvas,n,p,impact=1) {
+  function die(canvas,n,p,impact=1,jewel=false) {
     const c=canvas.getContext("2d");
     c.save();
     c.setTransform(canvas.width/200,0,0,canvas.height/160,0,0);
@@ -82,6 +106,19 @@ const Effects = (() => {
     halo.addColorStop(1,"#ffd67600");
     c.fillStyle=halo;
     c.fillRect(0,0,200,160);
+    if(jewel) {
+      for(let i=0;i<2;i++){
+        c.save();
+        c.translate(100,82);
+        c.rotate((i?1:-1)*p*.54);
+        Atelier.oval(c,0,0,68+i*8,68+i*8,null,i?"#ffdb7680":"#fff5cb6b",.86);
+        for(let j=0;j<12;j++){
+          c.rotate(tau/12);
+          star(c,0,68+i*8,j%3===0?3.6:1.8,i?"#fdd67d":"#b9fcff");
+        }
+        c.restore();
+      }
+    }
     for(let j=0;j<24;j++) {
       const a=tau*(j/24+p*.17);
       const length=(j%3 ? 68:83)-b*12;
@@ -132,7 +169,7 @@ const Effects = (() => {
     for (const f of visible) {
       c.save();
       c.transform(...f.matrix);
-      finish(c,f.n,f.shade);
+      finish(c,f.n,f.shade,jewel);
       c.restore();
     }
     c.restore();
@@ -198,7 +235,7 @@ const Effects = (() => {
     c.restore();
   }
 
-  function jump(c,id,x,y,u,v,p,step) {
+  function jump(c,id,x,y,u,v,p,step,art) {
     const f=p*p*(3-2*p), rise=sin(Math.PI*p);
     const left=x+(u-x)*f, top=y+(v-y)*f;
     // Offset the shadow and leave two short glints at takeoff.
@@ -210,7 +247,13 @@ const Effects = (() => {
       star(c,left-(u-x)*.22+side*step*.105,cy+step*(side<0 ? .04 : .18),step*.048,"#fff8a1");
     }
     c.restore();
-    Sprites.actor(c,id,left,cy,step*(.59+.095*rise),1);
+    if(art===Figurines) {
+      c.save(); c.translate(left,cy);
+      c.rotate(Math.sign(u-x)*rise*.17);
+      c.scale(1-.05*rise,1+.08*rise);
+      art.actor(c,id,0,0,step*(.59+.095*rise),1);
+      c.restore();
+    } else art.actor(c,id,left,cy,step*(.59+.095*rise),1);
   }
 
   // The skyline is shared by the small card illustration and the final ceremony.

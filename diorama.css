@@ -1,0 +1,144 @@
+/* Both previews are part of the same menu. Keep the pixel preview sharp
+   even when the rest of the game uses smooth sampling. */
+#tide { position:absolute; inset:0; pointer-events:none; width:100%; height:100% }
+.graphics-picker {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:4px 0 16px;
+}
+.graphics-choice {
+  position:relative; color:#263857; border-radius:11px; overflow:hidden;
+  font-size:clamp(14px,3.8vw,18px); font-weight:800; background:#fffdf6;
+  border:2px solid #c6bfae; box-shadow:0 2px 0 #17244625;
+}
+.graphics-choice canvas { width:100%; height:auto }
+.graphics-choice span { display:block; padding:5px 0 }
+.graphics-choice[aria-pressed="true"] {
+  color:#fff7dc; border-color:#135668; box-shadow:0 0 0 2px #eebd53; background:#11455d;
+}
+.graphics-choice[aria-pressed="true"]::after {
+  content:"✓"; position:absolute; top:4px; right:5px;
+  font:900 17px/1.5 system-ui; width:26px; border-radius:50%;
+  color:#102e49; background:#ffda71; box-shadow:0 1px 5px #102d4aaa;
+}
+@media(max-height:500px) {
+  .graphics-choice canvas { max-height:65px; object-fit:cover }
+}
+@media(max-width:350px) {
+  .graphics-picker { gap:6px }
+  .graphics-choice { font-size:13px }
+}
+
+[data-graphics="diorama"] {
+  --ink:#182d47; --navy:#16304b; --cream:#fff5dc; --gold:#ffda82;
+  --frame:inset 0 0 0 1px #fee7b885, inset 0 0 0 4px #0b244239,
+    inset 0 2px 2px #e8ffff4a, 0 2px 2px #09193461,0 8px 17px #07284349;
+  --lacquer:radial-gradient(ellipse at 18% -22%,#347491a8,transparent 69%),
+     linear-gradient(143deg,#193c5cfa,#112c49fa 45%,#101d39fa);
+}
+[data-graphics="diorama"] canvas, .graphics-choice:first-child canvas { image-rendering:auto }
+.graphics-choice:last-child canvas { image-rendering:pixelated }
+[data-graphics="diorama"] #game[data-renewal] #harbor { filter:none }
+
+[data-graphics="diorama"] :is(.tool,.window), [data-graphics="diorama"] #sheet {
+  color:#fff9eb; background:var(--lacquer); border-color:#0c203ce6;
+  box-shadow:var(--frame);
+}
+[data-graphics="diorama"] .window { border-radius:16px }
+[data-graphics="diorama"] .stage-window {
+  background:
+    radial-gradient(circle at 89% 17%, transparent 26%,#efc77024 26.5% 27%,transparent 27.5% 32%,#efc77018 32.5% 33%,transparent 33.5%),
+    var(--lacquer);
+}
+[data-graphics="diorama"] #city { color:#ffedbe; letter-spacing:.01em }
+[data-graphics="diorama"] .goal {
+  background:linear-gradient(110deg,#0a182d,#0d2340);
+  border-color:#d7b56b66; box-shadow:inset 0 2px 4px #061528,0 1px #ffffff1c;
+}
+[data-graphics="diorama"] .tool {
+  background:radial-gradient(80% 120% at 30% 0,#386989,#152a47);
+  border-radius:37%; box-shadow:inset 0 0 0 1px #dffaff68, inset 0 2px 2px #ffffff29,0 3px 7px #05234952;
+}
+[data-graphics="diorama"] #menu { color:#ffde8a; box-shadow:var(--frame) }
+[data-graphics="diorama"] .player {
+  background:
+    radial-gradient(ellipse at 0 38%,var(--team) -120%, transparent 58%),
+    linear-gradient(110deg,#163554fa,#0d2643fa 62%,#0a1f3afb);
+  box-shadow:inset 0 0 0 1px #d5f5ff52, inset 0 2px #ffffff18,0 4px 10px #0b234057;
+}
+[data-graphics="diorama"] .player.current {
+  background:
+    linear-gradient(114deg,transparent 58%,#fffbd508 58% 66%,transparent 66%),
+    radial-gradient(ellipse at 5% 36%,var(--team) -120%,transparent 60%),
+    linear-gradient(120deg,#244766,#173c58);
+  border-color:#704527;
+  box-shadow:inset 0 0 0 2px #ffdd86, inset 0 0 0 3px #ab742d,0 0 0 1px #ffe185,0 5px 14px #33240f59;
+}
+[data-graphics="diorama"] :is(.player>canvas,#turn-log canvas,#handoff canvas) {
+  border-color:#ffefc3; border-radius:42%;
+  background:radial-gradient(circle at 50% 24%,#fff5c466,transparent 70%),var(--team);
+  box-shadow:0 0 0 2px #142645a6,0 4px 6px #08152769;
+}
+[data-graphics="diorama"] .player.current>canvas { border-color:#ffdb63 }
+[data-graphics="diorama"] .player.eliminated { background:#213048; box-shadow:inset 0 0 0 1px #95a2b7 }
+[data-graphics="diorama"] .player.eliminated .cash { color:#ffdba1 }
+[data-graphics="diorama"] .player .name { text-shadow:0 1px 3px #101632 }
+[data-graphics="diorama"] .marks .missing { opacity:.45; filter:grayscale(1) brightness(1.3) }
+[data-graphics="diorama"] .net { color:#fff7dd }
+[data-graphics="diorama"] .cash { color:#98f8dc }
+[data-graphics="diorama"] .balance-label { font-weight:650 }
+[data-graphics="diorama"] #turn {
+  border-left-color:var(--team);
+  background:radial-gradient(ellipse at 3% 100%,#26718855,transparent 60%),var(--lacquer);
+}
+[data-graphics="diorama"] #turn-name { color:#ffe09c }
+[data-graphics="diorama"] #notice { color:#f5ffff }
+[data-graphics="diorama"] #overview { border-radius:14px; box-shadow:var(--frame) }
+[data-graphics="diorama"] .quick { border-radius:13px }
+[data-graphics="diorama"] .primary {
+  background:
+    radial-gradient(90% 50% at 45% -10%,#fffdd8,transparent),
+    linear-gradient(#ffeb9c,#ffc14d 66%,#ffa22e);
+  color:#442307; border-color:#884015; border-radius:13px;
+  box-shadow:inset 0 1px 0 1px #fff5c9, inset 0 -3px #de6b1b, inset 0 0 0 2px #ffdd67,
+    0 2px 2px #190f1440,0 5px 9px #b4441b22;
+}
+[data-graphics="diorama"] #actions .primary {
+  box-shadow:inset 0 2px 0 #fffbe4, inset 0 -3px #dc7119, inset 0 0 0 2px #ffe897,
+    0 0 0 1px #ffcf61,0 4px 7px #04192e94;
+}
+[data-graphics="diorama"] :is(.secondary,.icon-btn) {
+  background:linear-gradient(#386486,#224566); border-color:#0e2444; color:#fff;
+  box-shadow:inset 0 1px 1px #a8e3ed86,0 2px 3px #0a142a47;
+}
+[data-graphics="diorama"] #sheet { border-radius:19px }
+[data-graphics="diorama"] #sheet::backdrop { background:#04172b99 }
+[data-graphics="diorama"] #sheet header { background:linear-gradient(130deg,#1f546d,#152847); color:#fff2ce }
+[data-graphics="diorama"] #content { background:linear-gradient(165deg,#fffdf4,#fff0ce); border-radius:12px }
+[data-graphics="diorama"] :is(.option,.flat,.minor):not(.chosen):not([aria-current=true]):not([aria-pressed=true]):not(:hover) {
+  border-color:#d9c5a1; background:#fffdf5; box-shadow:0 2px 2px #aa77372e;
+}
+[data-graphics="diorama"] .stage-grid canvas { border-radius:8px }
+[data-graphics="diorama"] #dice {
+  background:
+    repeating-conic-gradient(from 8deg,#4d819423 0 7deg, transparent 7deg 15deg),
+    radial-gradient(circle,#284761,#101935 74%);
+  box-shadow:inset 0 0 0 2px #ffe394, inset 0 0 0 4px #814923, inset 0 0 0 5px #ffbd59,
+    0 9px 31px #101a3c9c,0 0 30px #ffd2704d;
+  border-radius:24px;
+}
+[data-graphics="diorama"] .sealed:not(.reward):not(.linked):not(:hover):not(:focus-visible) {
+  background:
+    radial-gradient(ellipse at 28% 16%,#65cdd747,transparent 68%),
+    linear-gradient(135deg,#2c5799,#3d2d75);
+  box-shadow:inset 0 0 0 2px #f9d98a, inset 0 0 0 4px #142c58,0 2px 3px #16244747;
+}
+[data-graphics="diorama"] .sealed:empty::before { background:linear-gradient(155deg,#fffcea,#ffdb66 57%,#e88937) }
+[data-graphics="diorama"] .sealed:empty::after { background:#f6ffff }
+[data-graphics="diorama"] .receipt { background:linear-gradient(150deg,#fffef4,#ffedbf); border-color:#c38e47 }
+[data-graphics="diorama"] .receipt::before {
+  background:radial-gradient(circle at center,#2a7490,#202d63 72%);border-color:#ffe29c;
+}
+[data-graphics="diorama"] .panorama { border-radius:10px; box-shadow:0 1px 0 #8a5e29 }
+@media (max-width:470px),(max-height:500px) {
+  [data-graphics="diorama"] .player { border-radius:11px }
+  [data-graphics="diorama"] .stage-window { border-radius:11px }
+}

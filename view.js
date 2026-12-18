@@ -10,6 +10,11 @@ const CityView = (() => {
   const unit = 24;
   const ctx = boardCanvas.getContext("2d");
   const harbor = document.getElementById("harbor");
+  const tide = document.getElementById("tide");
+  // An optional bookmark can start directly in the original style.
+  if (window.location.hash==="#classic") document.documentElement.dataset.graphics="classic";
+  let diorama = document.documentElement.dataset.graphics === "diorama";
+  let art = diorama ? Figurines : Sprites;
   let scene, seaTimer = 0, seaX, seaY, paused = false;
   let view = null, board = null, zoomed = false, pointing = -1;
   let panX = 0, panY = 0;
@@ -35,11 +40,33 @@ const CityView = (() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d"), mid = size / 2;
-    if (kind === "portrait") Sprites.actor(context,id,mid,mid+size*.137,size*1.26,pose);
-    else if (kind === "actor") Sprites.actor(context, id, mid, mid, size, pose);
-    else if (kind === "die") Sprites.die(context, id, mid, mid, size);
-    else Sprites.icon(context, kind, mid, mid, size, id);
+    if (kind === "portrait") art.actor(context,id,mid,mid+size*(diorama ? .116 : .137),size*(diorama ? 1.18 : 1.26),pose);
+    else if (kind === "actor") art.actor(context, id, mid, mid, size, pose);
+    else if (kind === "die") art.die(context, id, mid, mid, size);
+    else art.icon(context, kind, mid, mid, size, id);
     canvas.setAttribute("aria-hidden", "true");
+    return canvas;
+  }
+
+  function sample(modern) {
+    const canvas=Atelier.surface(432,156), c=canvas.getContext("2d");
+    const figures=modern ? Figurines : Sprites;
+    c.scale(2,2);
+    c.fillStyle=Atelier.linear(c,0,0,0,78,"#0f6e9b","#5ee0d4");
+    c.fillRect(0,0,216,78);
+    if(modern) {
+      Islands.draw(c,Boards[0],0,136,39,146,74)?.(c,1);
+    } else {
+      for(let i=0;i<6;i++) {
+        c.fillStyle=["#147da5","#fff7c0","#edd283","#72bc52","#9fdb6b","#9fdb6b"][i];
+        c.fillRect(83+4*i,48-3*i,106-8*i,20);
+      }
+      const animate=Landmarks.place(c,"beacon",136,39,72,72,0);
+      animate(c,1);
+    }
+    figures.actor(c,0,43,50,95,0);
+    figures.icon(c,"seal",192,17,25,0);
+    canvas.setAttribute("aria-hidden","true");
     return canvas;
   }
 
@@ -47,9 +74,9 @@ const CityView = (() => {
     if (!scene || paused || reduced || seaTimer || document.hidden) return;
     seaTimer = setTimeout(()=>{
       seaTimer = 0;
-      if (!document.hidden) scene.frame(performance.now()/1000);
+      if (!document.hidden) scene.frame(performance.now()/1000,seaX,seaY);
       animateSea();
-    },80);
+    },diorama ? 42 : 80);
   }
   function activity(g, quiet, pause) {
     paused = pause;
@@ -63,6 +90,32 @@ const CityView = (() => {
       clearTimeout(seaTimer);
       seaTimer = 0;
     } else animateSea();
+  }
+  function scenery() {
+    clearTimeout(seaTimer);
+    seaTimer = 0;
+    const {w,h,x,y,padX,padY,step}=view;
+    tide.hidden = !diorama;
+    if (!diorama) tide.width = tide.height = 1;
+    ctx.imageSmoothingEnabled = diorama;
+    scene = diorama ? Seascape.scene(harbor,tide,board,view) :
+      Landscape.scene(harbor, w+2*padX, h+2*padY, board, {x:x+padX,y:y+padY,step});
+    harbor.style.width = scene.width+"px";
+    harbor.style.height = scene.height+"px";
+    seaX = panX-padX; seaY = panY-padY;
+    harbor.style.transform = "translate("+seaX+"px,"+seaY+"px)";
+    scene.frame(reduced ? 0 : performance.now()/1000,seaX,seaY);
+    animateSea();
+  }
+
+  // Only replace painted layers. In particular, do not recenter a dragged map.
+  function setGraphics(mode) {
+    if (mode!=="diorama" && mode!=="classic") return;
+    diorama = mode==="diorama";
+    art = diorama ? Figurines : Sprites;
+    document.documentElement.dataset.graphics = mode;
+    clearHover();
+    scenery();
   }
   function layout(g, reset = false) {
     stopMotion();
@@ -86,7 +139,6 @@ const CityView = (() => {
     boardCanvas.width = Math.round(w * ratio);
     boardCanvas.height = Math.round(h * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.imageSmoothingEnabled = false;
     const fit = Math.min(rect.width / board.cols, rect.height / board.rows);
     const step = Math.max(14, zoomed ? Math.max(96, fit * 1.65) : fit);
     const cx = rect.left - canvasRect.left + width / 2;
@@ -95,15 +147,10 @@ const CityView = (() => {
     const y = cy - (board.rows - 1) * step / 2;
     const padX = zoomed ? Math.ceil(Math.max(0, (step * board.cols - width) / 2) + 8) : 0;
     const padY = zoomed ? Math.ceil(Math.max(0, (step * board.rows - rect.height) / 2) + 8) : 0;
-    view = { w, h, step, x, y, cx, cy, padX, padY, width, height:rect.height };
-    scene = Landscape.scene(harbor, w+2*padX, h+2*padY, board, {x:x + padX,y:y + padY,step});
-    harbor.style.width = scene.width+"px";
-    harbor.style.height = scene.height+"px";
-    scene.frame(reduced ? 0 : performance.now()/1000);
-    seaX = seaY = null;
-    animateSea();
+    view = { w, h, step, x, y, cx, cy, padX, padY, width, height:rect.height, renewal:g.renewal };
     panX = panY = 0;
     center(g,0);
+    scenery();
     paint(g);
     return zoomed;
   }
@@ -242,18 +289,29 @@ const CityView = (() => {
     const left = x - half, top = y - half;
     const store = t.kind === "shop", occupied = t.owner >= 0;
     const thin = Math.max(1, size * .029);
-    ctx.drawImage(plate(t),left,top,size,size*68/64);
     const hasPawn = g.players.some(p => !p.outRank && p.pos === t.id);
+    const investing = store && g.phase === "expand" && g.turn === 0 && t.owner === 0;
+    const detailed = store && zoomed && size >= 80 && !hasPawn && !investing && !priceMoves.has(t.district);
+    const variant = occupied && g.renewal ? 3+g.renewal :
+      t.added >= 500 ? 3 : t.added >= 200 ? 2 : t.added > 0 ? 1 : 0;
+    const rise = effect?.tile===t && effect.kind==="invest" ? Math.sin(Math.PI*effect.progress) : 0;
+    const renewed = g.renewed && occupied && Hoshimi.expansionLimit(g,t)>0;
+    const amount = occupied ? Hoshimi.fee(g,t) : t.base;
+    const caption = store ? g.districts[t.district].name : t.kind==="seal" ? Hoshimi.seals[t.seal] :
+      {bank:"銀行",exchange:"取引所",festival:"星祭り",chance:"チャンス"}[t.kind];
+    if (diorama) {
+      Diorama.street(ctx,t,x,y,size,{color:colors[t.district],team:teams[t.owner],amount,variant,caption,
+        occupied,hasPawn,detail:detailed,rise,renewed,selected,focus,
+        fee:detailed && !occupied ? Hoshimi.fee(g,t,0,0) : 0});
+      return;
+    }
+    ctx.drawImage(plate(t),left,top,size,size*68/64);
     if (store) {
-      const investing = g.phase === "expand" && g.turn === 0 && t.owner === 0;
-      const detailed = zoomed && size >= 80 && !hasPawn && !investing && !priceMoves.has(t.district);
       if (detailed) {
         box(left+size*.064,top+thin*1.5,size*.872,size*.19,colors[t.district]);
         label(g.districts[t.district].name, x, top + size * .137, size * .18, ink, size * .85);
       }
-      const variant = occupied && g.renewal ? 3+g.renewal :
-        t.added >= 500 ? 3 : t.added >= 200 ? 2 : t.added > 0 ? 1 : 0;
-      if (g.renewed && occupied && Hoshimi.expansionLimit(g,t)>0) {
+      if (renewed) {
         frame(x,y,size-thin*2,"#fff48f",thin*2);
       }
       if (detailed && !occupied) {
@@ -266,7 +324,6 @@ const CityView = (() => {
         const compact = size < 24 && !hasPawn;
         if (!hasPawn) {
           const iconSize = detailed ? .39 : compact ? .38 : .56;
-          const rise = effect?.tile===t && effect.kind==="invest" ? Math.sin(Math.PI*effect.progress) : 0;
           const offset = (detailed ? .081 : compact ? .196 : .157) + rise*.025;
           Sprites.icon(ctx,"shop",x,y-size*offset,size*(iconSize+rise*.05),variant,t.district);
         }
@@ -275,15 +332,13 @@ const CityView = (() => {
           box(left+size*.048,y+size*(.458-band),size*.904,size*band,occupied ? teams[t.owner] : "#fffbed");
           if (occupied) box(left+size*.048,y+size*(.458-band),size*.904,thin,"#ffffff5c");
         }
-        const amount = occupied ? Hoshimi.fee(g,t) : t.base;
         const priceSize = compact ? Math.min(10,size*.51) : Math.min(size*.41,Math.max(13,size*.33));
         label(String(amount),x,y+size*(.47-band/2),priceSize,occupied ? "#fff" : "#16294b",size*.852);
       }
     } else {
-      const titles = {bank:"銀行", seal:Hoshimi.seals[t.seal], exchange:"取引所", festival:"星祭り", chance:"チャンス"};
       const captions = size >= 66 && !hasPawn;
       Sprites.icon(ctx,t.kind,x,y-(captions?size*.112:0),size*(captions ? .557 : .72),t.seal);
-      if (captions) label(titles[t.kind], x, y + size*.28, size * .22, ink, size * .8);
+      if (captions) label(caption, x, y + size*.28, size * .22, ink, size * .8);
     }
     if (selected || focus) {
       frame(x,y,size+thin*3,focus ? "#ffffff" : "#fff060",thin*2);
@@ -320,18 +375,22 @@ const CityView = (() => {
       const active = g.turn === id && g.phase !== "finished";
       const edge = active ? "#ffda35" : "#fff9db";
       const base = py+side*.37;
-      box(px-side*.44,base-side*.07,side*.88,side*.21,ink);
-      box(px-side*.405,base-side*.09,side*.81,side*.19,edge);
-      box(px-side*.365,base-side*.065,side*.73,side*.13,teams[id]);
       const happy = active && effect?.tile===t && effect.progress>0 && effect.kind!=="pay";
       const pose = g.winner===id || happy ? 2 : active && g.phase==="walking" ? g.path.length%2 : 0;
-      Sprites.actor(ctx,id,px,py,side,pose);
+      if (diorama) Diorama.pawn(ctx,id,px,py,side,pose,active,teams[id]);
+      else {
+        box(px-side*.44,base-side*.07,side*.88,side*.21,ink);
+        box(px-side*.405,base-side*.09,side*.81,side*.19,edge);
+        box(px-side*.365,base-side*.065,side*.73,side*.13,teams[id]);
+        Sprites.actor(ctx,id,px,py,side,pose);
+      }
       if (active) {
         // Keep the locator to the side of the active merchant, clear of prices.
         const dir = atBank ? (id%2 ? -1 : 1) : single ? -1 : column ? 1 : -1;
         const r = signed ? step*.025 : Math.max(.92,step*.032);
         const u = signed ? px : px+dir*side*(atBank ? .36 : single ? .50 : .34);
         const v = signed ? py-side*.5-r*2.5 : py-side*.295;
+        if(diorama) return Diorama.pointer(ctx,u,v,r);
         for (let j=0;j<4;j++) {
           box(u-(4-j)*r,v+(j-1)*r,(8-2*j)*r,2*r,ink);
         }
@@ -344,7 +403,7 @@ const CityView = (() => {
   function drawOverview(g, available) {
     const c = overview.getContext("2d");
     c.clearRect(0, 0, overview.width, overview.height);
-    c.imageSmoothingEnabled = false;
+    c.imageSmoothingEnabled = diorama;
     for (const [id, t] of board.tiles.entries()) {
       const x = (t.x + 1) * unit, y = (t.y + 1) * unit;
       if (available.has(id)) {
@@ -360,7 +419,7 @@ const CityView = (() => {
         }
         c.fillStyle = teams[g.lots[id].owner] ?? "#cad8d5";
         c.fillRect(x-7, y-7, 14, 14);
-      } else Sprites.icon(c, t.kind, x, y, 20, t.seal);
+      } else art.icon(c, t.kind, x, y, 20, t.seal);
     }
     for (const p of g.players) {
       if (p.outRank) continue;
@@ -392,6 +451,7 @@ const CityView = (() => {
     const [x,y] = location(from), [u,v] = location(to);
     const midX = (x+u)/2, midY = (y+v)/2, unit = Math.max(1,view.step*.032);
     const dx = Math.sign(u-x), dy = Math.sign(v-y);
+    if(diorama) return Diorama.arrow(ctx,midX,midY,dx,dy,view.step,highlighted);
     for (const rim of [1,0]) {
       const color = rim ? ink : highlighted ? "#ff8b47" : "#fff267";
       for (let i=0; i<4; i++) {
@@ -411,9 +471,15 @@ const CityView = (() => {
       const [x,y] = location(t);
       const left = x-step*.43, top = y-step*.43;
       const here = t.id===g.players[0].pos;
-      frame(x,y,step*.93,here ? "#fff" : "#ffdc47",step*.048);
-      box(left,top,side,side,ink);
-      box(left+edge,top+edge,side-2*edge,side-2*edge,"#ffdc47");
+      if(diorama) {
+        Diorama.ring(ctx,x,y,step*.928,ink,step*.075);
+        Diorama.ring(ctx,x,y,step*.928,here ? "#fff" : "#ffdc47",step*.045);
+        Atelier.rect(ctx,left,top,side,side,side*.24,"#ffdc47",ink,edge);
+      } else {
+        frame(x,y,step*.93,here ? "#fff" : "#ffdc47",step*.048);
+        box(left,top,side,side,ink);
+        box(left+edge,top+edge,side-2*edge,side-2*edge,"#ffdc47");
+      }
       label(String(i+1),left+side/2,top+side*.54,side*.69,ink,side*.78);
     });
   }
@@ -426,7 +492,7 @@ const CityView = (() => {
     canvas.width = (b.cols+1)*48;
     canvas.height = (b.rows+1)*48;
     const c = canvas.getContext("2d");
-    c.imageSmoothingEnabled = false;
+    c.imageSmoothingEnabled = diorama;
     c.fillStyle = "#213656";
     c.fillRect(0,0,canvas.width,canvas.height);
     c.textAlign = "center";
@@ -435,7 +501,7 @@ const CityView = (() => {
     for (const t of g.lots) {
       const point = b.tiles[t.id], x = (point.x+1)*48, y = (point.y+1)*48;
       if (t.kind !== "shop") {
-        Sprites.icon(c,t.kind,x,y,41,t.seal);
+        art.icon(c,t.kind,x,y,41,t.seal);
       } else if (t.owner !== 0) {
         c.fillStyle = "#68809d";
         c.fillRect(x-15,y-15,30,30);
@@ -468,14 +534,19 @@ const CityView = (() => {
 
   function paint(g) {
     if (!view) return;
+    if (g.renewal !== view.renewal) {
+      view.renewal=g.renewal;
+      if(diorama) scenery();
+    }
     ctx.clearRect(0,0,view.w,view.h);
     const offsetX = panX - view.padX, offsetY = panY - view.padY;
     if (seaX !== offsetX || seaY !== offsetY) {
       seaX = offsetX; seaY = offsetY;
       harbor.style.transform = "translate("+seaX+"px,"+seaY+"px)";
+      if(diorama) scene.frame(null,seaX,seaY);
     }
     const step = view.step;
-    for (const t of g.lots) {
+    if(!diorama) for (const t of g.lots) {
       const [x,y] = location(t);
       for (const next of board.links[t.id]) {
         if (next < t.id) continue;
@@ -488,7 +559,8 @@ const CityView = (() => {
       }
     }
     const target = effect && location(effect.tile);
-    if (effect) Effects.burst(ctx,...target,step,effect,false);
+    const fx=diorama ? Diorama : Effects;
+    if (effect) fx.burst(ctx,...target,step,effect,false);
     const available = new Set(g.turn === 0 ? g.options.map(path => path.at(-1)) : []);
     if (zoomed) drawOverview(g, available);
     for (const t of g.lots) street(g,t,available.has(t.id),pointing === t.id);
@@ -511,25 +583,31 @@ const CityView = (() => {
     }
     if (moving) {
       const [x,y] = location(moving.from), [u,v] = location(moving.to);
-      Effects.jump(ctx,moving.id,x,y,u,v,moving.progress,step);
+      Effects.jump(ctx,moving.id,x,y,u,v,moving.progress,step,art);
     }
     for (const [id,rising] of priceMoves) {
       const color = rising ? "#087947" : "#b52748";
       for (const t of g.districts[id].shops) {
         const [x,y] = location(t);
         if (!available.has(t.id) && !numbered(g,t)) {
-          frame(x,y,step*.97,"#ffffff",step*.058);
-          frame(x,y,step*.94,color,step*.036);
+          if(diorama) {
+            Diorama.ring(ctx,x,y,step*.94,"#ffffff",step*.067);
+            Diorama.ring(ctx,x,y,step*.94,color,step*.038);
+          } else {
+            frame(x,y,step*.97,"#ffffff",step*.058);
+            frame(x,y,step*.94,color,step*.036);
+          }
         }
         // The number and pawn already occupy both top corners on this shop.
         if (numbered(g,t) && g.players.some(p=>!p.outRank && p.pos===t.id)) continue;
         const side = Math.min(step*.42,Math.max(10,step*.24));
         const right = x+step*.43, top = y-step*.43;
-        box(right-side,top,side,side,color);
+        if(diorama) Atelier.rect(ctx,right-side,top,side,side,side*.2,color,"#fff",side*.056);
+        else box(right-side,top,side,side,color);
         label(rising ? "▲" : "▼",right-side/2,top+side*.53,side*.78,"#ffffff",side*.93);
       }
     }
-    if (effect) Effects.burst(ctx,...target,step,effect,true);
+    if (effect) fx.burst(ctx,...target,step,effect,true);
   }
 
   function signal(g, tile, kind, speed) {
@@ -594,14 +672,15 @@ const CityView = (() => {
     const c = canvas.getContext("2d");
     const step = Math.min(274/b.cols,158/b.rows);
     const x0=150-(b.cols-1)*step/2, y0=90-(b.rows-1)*step/2;
-    Landscape.postcard(c,b,step,x0,y0);
+    if (diorama) Seascape.postcard(canvas,b,step,x0,y0);
+    else Landscape.postcard(c,b,step,x0,y0);
     for (const t of b.tiles) {
       const x = x0+t.x*step, y = y0+t.y*step;
       c.fillStyle = ink;
       c.fillRect(x-step*.46,y-step*.46,step*.92,step*.92);
       c.fillStyle = t.kind === "shop" ? colors[t.district] : "#ffe8a7";
       c.fillRect(x-step*.39,y-step*.39,step*.78,step*.78);
-      if (t.kind!=="shop") Sprites.icon(c,t.kind,x,y,step*.78,t.seal);
+      if (t.kind!=="shop") art.icon(c,t.kind,x,y,step*.78,t.seal);
       else {
         c.fillStyle = "#fff9dfa8";
         c.fillRect(x-step*.32,y-step*.31,step*.64,step*.13);
@@ -690,5 +769,6 @@ const CityView = (() => {
       hover(-1);
     });
   }
-  return { colors, sprite, activity, signal, thumbnail, investmentMap, investmentHit, markPrices, layout, zoom, center, paint, attach, hop, stopMotion, pathDirections };
+  return { colors, sprite, activity, signal, thumbnail, investmentMap, investmentHit, markPrices, layout, zoom, center, paint, attach, hop, stopMotion, pathDirections,
+    sample, setGraphics, get diorama(){return diorama;} };
 })();

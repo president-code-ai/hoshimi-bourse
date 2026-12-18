@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-graphics="diorama">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,10 +7,12 @@
   <meta name="theme-color" content="#203257">
   <title>星見商会</title>
   <link rel="stylesheet" href="screen.css">
+  <link rel="stylesheet" href="diorama.css">
 </head>
 <body>
 <main id="game" aria-label="星見商会">
   <canvas id="harbor" aria-hidden="true"></canvas>
+  <canvas id="tide" aria-hidden="true"></canvas>
   <canvas id="world" aria-label="街の地図。マスを押すと詳細を表示します。道順とお店はボタンからも選べます。"></canvas>
   <div id="playfield" aria-hidden="true">
     <div id="dice" class="window" hidden>
@@ -74,6 +76,11 @@
 <script src="landmarks.js"></script>
 <script src="landscape.js"></script>
 <script src="sprites.js"></script>
+<script src="atelier.js"></script>
+<script src="figurines.js"></script>
+<script src="islands.js"></script>
+<script src="seascape.js"></script>
+<script src="diorama.js"></script>
 <script src="effects.js"></script>
 <script src="view.js"></script>
 <script src="audio.js"></script>

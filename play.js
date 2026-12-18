@@ -156,7 +156,7 @@
     endIllustration();
     const canvas = node("canvas","panorama");
     canvas.setAttribute("aria-hidden","true");
-    const draw = Effects.panorama(canvas,player,art);
+    const draw = (V.diorama ? Diorama : Effects).panorama(canvas,player,art);
     const start = performance.now(), duration = art ? 1980 : 3300;
     let last = start;
     draw(reduced || document.hidden ? 1 : 0);
@@ -299,7 +299,7 @@
       tossing = 0;
       if (game.phase!==phase || document.hidden || modal.open || reduced) return;
       const f = Math.max(0,Math.min(1,(now-start)/duration));
-      Effects.die(el("face"),game.face,landing ? 1 : f,landing ? f : 1);
+      Effects.die(el("face"),game.face,landing ? 1 : f,landing ? f : 1,V.diorama);
       if (f<1) tossing=requestAnimationFrame(draw);
     };
     tossing=requestAnimationFrame(draw);
@@ -315,7 +315,7 @@
     el("thrower").textContent = current().name + "のサイコロ";
     el("dice").className = "window team"+game.turn+(spinning?" toss":" landed");
     el("count").textContent = spinning ? "ころころ…" : game.face + " マス";
-    Effects.die(el("face"),game.face,spinning ? 0 : 1);
+    Effects.die(el("face"),game.face,spinning ? 0 : 1,1,V.diorama);
   }
 
   function schedule() {
@@ -1197,8 +1197,37 @@
   }
   motionPreference.addEventListener?.("change",syncMotion);
 
+  function shortcuts() {
+    for (const [id,kind] of [["stock","exchange"],["property","shop"]]) {
+      const canvas=el(id).querySelector("canvas");
+      canvas.replaceWith(V.sprite(kind,0,V.diorama?80:36));
+    }
+  }
+
+  function graphicsPicker() {
+    const choices=node("div","graphics-picker");
+    choices.setAttribute("role","group");
+    choices.setAttribute("aria-label","グラフィック");
+    for (const [mode,title] of [["diorama","星灯りのジオラマ"],["classic","クラシック"]]) {
+      const modern=mode==="diorama";
+      const choice=button("",()=>{
+        if (modern!==V.diorama) {
+          V.setGraphics(mode);
+          walletKey="";
+          shortcuts();
+          render();
+        }
+        dismiss();
+      },"graphics-choice");
+      choice.setAttribute("aria-pressed",String(modern===V.diorama));
+      choice.append(V.sample(modern),node("span","",title));
+      choices.append(choice);
+    }
+    return choices;
+  }
   function menu() {
     open("星見商会　ラウンド "+game.round);
+    content.append(node("h3","","グラフィック"),graphicsPicker());
     const list = node("div","options");
     const motion = option("演出を控えめに",motionPreference.matches ? "端末の設定に合わせています" : quiet ? "オン" : "オフ",()=>{
       quiet=!quiet;
@@ -1290,9 +1319,7 @@
     el("hover").hidden = id < 0 || modal.open;
     if (id >= 0) el("hover").textContent = tileSummary(game.lots[id]);
   });
-  for (const [id,kind] of [["stock","exchange"],["property","shop"]]) {
-    Sprites.icon(el(id).querySelector("canvas").getContext("2d"),kind,18,18,36,0);
-  }
+  shortcuts();
   const observer = new ResizeObserver(()=>{
     V.layout(game);
     if (modal.open) refreshMap?.();
